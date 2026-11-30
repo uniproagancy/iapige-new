@@ -796,7 +796,7 @@ class OrderDeliveryManager
 
     protected function notSuspended(OrderDelivery $delivery): void
     {
-        if ($delivery->isManuallySuspended()) {
+        if ($delivery->isManuallySuspended() || $delivery->isHeld()) {
             $this->invalid('delivery', 'not_ready');
         }
     }

@@ -5,6 +5,7 @@ namespace App\Services\Accounting;
 use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\OrderDeliveryItem;
+use App\Models\PaymentMethod;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -32,6 +33,7 @@ class DeliveryAccounting
                 ->orderBy('delivery_date')
                 ->orderBy(OrderDeliveryItem::select('supplier_name')->whereColumn('order_delivery_id', 'order_deliveries.id')->where('is_active', true)->orderBy('supplier_name')->limit(1))
                 ->orderBy('id')->get();
+            $methods = PaymentMethod::withTranslation()->whereIn('code', $deliveries->pluck('payment')->unique()->all())->get()->keyBy('code');
             $groupsByDate = [];
             $days = [];
             $totals = $this->emptyTotals();
@@ -51,8 +53,9 @@ class DeliveryAccounting
                     'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
                     'order_number' => $delivery->order->number, 'delivery_date' => $date, 'status' => $state,
                     'supplier_group' => $group,
-                    'customer_name' => $delivery->name, 'phone' => $delivery->phone, 'address' => $delivery->address,
-                    'payment' => $delivery->payment, 'shipping_cents' => $this->cents($delivery->shipping),
+                    'customer_name' => $delivery->name, 'phone' => $delivery->phone, 'city' => $delivery->city, 'address' => $delivery->address,
+                    'payment' => $delivery->payment, 'payment_label' => $this->paymentLabel($delivery, $methods->get($delivery->payment)),
+                    'shipping_cents' => $this->cents($delivery->shipping),
                     'total_cents' => $this->cents($delivery->total), 'product_revenue_cents' => $this->cents($delivery->subtotal),
                     'lines' => collect(),
                 ];
@@ -96,6 +99,23 @@ class DeliveryAccounting
         if (CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > 3660) {
             throw ValidationException::withMessages(['to' => __('accounting.errors.range_too_large')]);
         }
+    }
+
+    protected function paymentLabel(OrderDelivery $delivery, ?PaymentMethod $method): string
+    {
+        $code = (string) $delivery->payment;
+        $label = $code === 'cash' ? __('delivery.cash_to_courier') : (trim((string) $method?->name) ?: $code);
+        if ($code === 'transfer') {
+            // The delivery snapshot is authoritative. A legacy order may hold a bank
+            // name that has not been copied to its snapshot yet.
+            $bank = trim((string) $delivery->payment_bank);
+            if ($bank === '' && $delivery->order->payment === $code) {
+                $bank = trim((string) $delivery->order->payment_bank);
+            }
+            $label .= ' — '.($bank !== '' ? $bank : __('delivery.payment_bank_missing'));
+        }
+
+        return $label !== '' ? $label : '—';
     }
 
     protected function addOrder(array &$totals, array $order): void

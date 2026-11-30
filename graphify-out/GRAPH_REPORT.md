@@ -1,30 +1,30 @@
 # Graph Report - iapige-new  (2026-11-30)
 
 ## Corpus Check
-- 864 files · ~448,322 words
+- 878 files · ~467,893 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 57 file(s) not represented in the graph (top: .css 25, (none) 17, .ttf 4)
 
 ## Summary
-- 7655 nodes · 19198 edges · 557 communities (200 shown, 357 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1701 edges (avg confidence: 0.85)
+- 7956 nodes · 19964 edges · 572 communities (210 shown, 362 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1766 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `94669679`
+- Built from commit: `01bfb507`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Support/Catalog.php
 - JsonUploadTest
-- Product
+- .defaultCode
 - SupplierStock
 - Illuminate\Database\Eloquent\Builder
 - Illuminate\Database\Eloquent\Relations\BelongsTo
 - JsonImportSource
 - AltaDriver
-- Illuminate\Support\Facades\Http
+- Figure
 - Illuminate\Http\Client\Request
 - ProductSelector
 - Pixel
@@ -41,13 +41,13 @@
 - Illuminate\Database\Seeder
 - Supplier
 - PayOrder
-- SocialPublication
+- PublicationPreparer
 - SalesCatalog
 - WarrantyPolicy
 - Illuminate\Support\Facades\Schema
 - TestCase
 - SalesCatalog.php
-- Social/Index.php
+- Order
 - DescriptionMainCharacteristic
 - Vt
 - WarrantyCustomServiceRoutes
@@ -55,58 +55,57 @@
 - PostArtwork
 - WarrantyDocumentStore
 - SalesCatalogFilters.php
-- WarrantyServiceDirectory
+- WarrantyPdf
 - ProcurementBoard
 - SalesChatSettings
 - .events
-- Livewire\Component
+- CallbackForm.php
 - HasTranslations
 - PagePublisher
-- OfferMoreFilters.php
+- SalesFeatureEvidence.php
 - .trim
 - PriceListLoader
 - Index
 - ProcurementPostal.php
 - n
-- AltaStockFeedTest.php
+- ProductImporter
 - PaymentMethod
 - CredoInstallment
 - Illuminate\Support\Collection
 - Orders/Index.php
 - vendors.min.js
-- OrderPanel.php
+- .answer
 - Index
 - User
 - Mapping/Index.php
 - Index
 - EliteDriver
 - MultiChannelPublisher
-- MetaChannelPublisher
+- SocialPublication
 - json-panel.test.mjs
 - OrderCompletedNotice
-- WarrantySms
-- Illuminate\Support\Facades\DB
+- OrderPanel.php
+- SalesChatPresence.php
 - web.php
 - Illuminate\Database\Eloquent\Relations\HasMany
-- Illuminate\Validation\ValidationException
+- ImageDownloader
 - alta-json-exporter/panel.js
 - u
 - .response
-- Services.php
+- Index
 - CitrusClient
-- Products/Index.php
+- Index
 - ProcurementEvent
 - SocialFeedLink
 - social-tests/TestCase.php
 - AltaClient
 - Deliveries/Index.php
 - DeliveryAccountingExport
-- RuntimeException
+- ImportProductJob
 - Symfony\Component\HttpFoundation\BinaryFileResponse
 - PublicationAssetsTest
 - WarrantySupplierProfiles
 - Measure
-- Cart
 - DescriptionSpecs
 - H
 - JsonImportFileController
@@ -115,13 +114,13 @@
 - PaymentTransaction
 - MetromartClient
 - j
-- FillFiltersFromNames.php
+- Palette
 - Create
 - PaymentManager
 - .amount
-- Variants.php
+- Variants
 - Users/Index.php
-- PrimaryFeature.php
+- Category.php
 - Seo
 - Create
 - Category
@@ -130,7 +129,7 @@
 - alta-json-exporter/manifest.json
 - ProductImage
 - MergeAttributes.php
-- DeliveryCity
+- Index
 - ThermocenterClient
 - sweetalert2.all.min.js
 - Nt
@@ -152,13 +151,14 @@
 - $$
 - procurement/index.blade.php
 - EnglishProducts.php
+- ImportAll.php
 - AltaJsonAssetsTest
 - AllmarketDriver
 - ElitlightDriver
 - MagiToysClient
 - WarrantySupplierEditor
 - ct
-- IAPI.GE — ონლაინ ელექტრონიკის მაღაზია
+- AppServiceProvider.php
 - SitemapController.php
 - Services
 - AlneoClient
@@ -169,13 +169,13 @@
 - browser.js
 - orders/show.blade.php
 - Index
-- Services.php
+- Index
 - AltaJson
 - PrimaryFeatureFormatter
 - AltaStockFeedTest
 - resources/js/app.js
 - GeorgianProducts.php
-- IngcoClient
+- initChat
 - .config
 - OperatorSalesReport.php
 - CategoryMainCharacteristicRules
@@ -186,41 +186,42 @@
 - PaymentCallback
 - .make
 - .secrets
-- AuthModal
+- Illuminate\Support\Facades\DB
 - Pages/Product.php
-- Category.php
-- OrderDeliveryItem
+- initChat
+- SupplierItemIdentity.php
 - GoogleFeed
 - tn
 - AltaBrowserControllerTest
 - AttributeDoctor.php
 - CategoryImages.php
-- Slug
+- initChat
 - Orders/Create.php
 - Store
-- FacebookFeed
-- WarrantyApproval.php
+- Product
+- SalesAssistant.php
 - It
 - Te
 - Show
 - DeliveryPanel
 - ComfoClient
-- Index
+- Livewire\Attributes\Url
 - WarrantyCustomServiceRoutes
 - orders/create.blade.php
 - order-panel.blade.php
 - et
 - exports.js
 - ImageDeduper
-- .save
-- Pixel.php
+- OperatorSalesReport.php
+- CallbackRequest
 - promotions/index.blade.php
 - attributes/index.blade.php
 - social/index.blade.php
-- CheckEliteAccess
+- JsonImportSourceTest.php
 - ProductWeights.php
 - AltaImageCacheTest
-- AppServiceProvider
+- SocialPost
+- XlsxReader
 - Html
 - mapping/index.blade.php
 - composer.json
@@ -232,12 +233,12 @@
 - form.blade.php
 - CheckZoommerAccess
 - Pages/Catalog.php
-- Dashboard
+- Livewire\Component
 - bootstrap/app.php
-- MergeAttributes.php
+- MapSupplierCategories.php
 - DeliveryAccounting.php
-- ProductSelector.php
-- FilterAliases
+- SalesPromotions
+- JsonImportSourceTest
 - policies.blade.php
 - slides/index.blade.php
 - services.blade.php
@@ -247,29 +248,28 @@
 - devDependencies
 - _e
 - admin-json-upload.js
-- MergeAttributeValues.php
+- Order.php
 - SmsOffice
-- Index
+- CitrusClient
 - WarrantyZoommerDealerForm
 - run.blade.php
 - config
-- 2026_09_22_100400_create_attributes_tables.php
+- {closure#4}
 - 2026_10_08_160000_add_slug_to_promotion_translations.php
-- Index
+- .append
 - 2026_11_18_120000_create_procurement_tables.php
 - brands/index.blade.php
-- ImportQueueStatus
+- ImportQueueStatus.php
 - TestPixel
-- Models/Product.php
-- Services/Cart.php
+- Wishlist
 - app.blade.php
 - psr-4
-- 0001_01_01_000000_create_users_table.php
+- ZoommerDriver
 - 2026_09_24_110000_create_delivery_rates_table.php
-- 2026_09_28_092041_create_promotion_table.php
+- ShowProductVariants.php
 - 2026_10_02_090000_add_driver_to_payment_methods_table.php
 - 2026_10_12_090000_add_social_login_to_users_table.php
-- 2026_11_17_120000_add_scoped_warranty_approvals.php
+- Cart
 - postal.blade.php
 - dashboard-assets/js/app.js
 - feather-icons.min.js
@@ -278,20 +278,20 @@
 - orders/index.blade.php
 - upload.blade.php
 - suppliers/index.blade.php
-- 0001_01_01_000001_create_cache_table.php
+- Bundle.php
 - 2026_09_22_100300_create_categories_tables.php
 - 2026_09_23_100000_add_locale_details_to_languages_table.php
 - 2026_09_23_150000_create_carts_tables.php
 - 2026_09_23_160000_create_orders_tables.php
-- 2026_09_24_071422_add_show_in_menu_to_categories_table.php
+- FacebookVideoFeed.php
 - 2026_09_24_120000_create_payment_methods_tables.php
-- 2026_09_26_130455_add_dimensions_to_products_table.php
+- SalesCatalogQuery
 - 2026_09_28_122911_add_is_admin_to_users_table.php
 - 2026_09_28_140000_add_variant_group_to_products_table.php
 - 2026_09_28_160000_add_google_category_to_categories_table.php
 - 2026_09_28_180000_add_external_taxonomy_to_product_offers.php
 - 2026_09_29_120000_add_data_to_supplier_stocks.php
-- 2026_09_29_150100_add_profile_fields_to_users_table.php
+- RepairSupplierKeys.php
 - 2026_10_02_092000_make_products_stock_signed.php
 - 2026_10_02_100000_add_min_total_to_payment_methods_table.php
 - 2026_10_02_150000_add_sends_invoice_to_payment_methods.php
@@ -302,14 +302,13 @@
 - 2026_10_22_130000_add_hash_to_product_images.php
 - 2026_10_22_140000_add_created_by_supplier_to_categories.php
 - 2026_10_26_220700_add_quick_order_details_to_callback_requests.php
-- 2026_11_11_100000_create_order_deliveries.php
+- Index
 - 2026_11_11_160000_add_payment_bank_to_order_deliveries.php
 - 2026_11_11_161000_add_pickup_to_order_deliveries.php
-- ProductFeed.php
+- BuyBox
 - 2026_11_16_230300_add_manual_warranty_period_to_certificates.php
-- 2026_11_16_230500_add_native_supplier_identity_to_warranty_certificates.php
+- ThermocenterDriver
 - 2026_11_24_120000_add_is_regional_to_orders_table.php
-- MideaDriver
 - 2026_11_24_213000_link_sales_chat_messages_to_callbacks.php
 - 2026_11_25_214000_create_sales_chat_visitor_history_tables.php
 - products/variants.blade.php
@@ -319,19 +318,19 @@
 - listing.blade.php
 - buy-box.blade.php
 - simple-paper.blade.php
-- PixelPurchase.php
+- AltaLocalExportTest
 - 2026_09_22_100000_create_languages_table.php
-- 2026_09_22_100100_create_ui_translations_table.php
+- ProductSpec
 - 2026_09_23_150100_create_product_interactions_table.php
 - 2026_10_02_140000_create_callback_requests_table.php
 - 2026_10_05_120000_create_order_pixel_data_table.php
-- 2026_10_17_100000_point_payment_methods_at_their_drivers.php
-- Phone
+- 2026_09_28_150000_add_preorder_to_products_table.php
+- 2026_11_11_170000_add_cash_receipt_and_order_payment_bank.php
 - 2026_10_29_120000_create_social_publications.php
-- ProductVariants
-- 2026_11_20_150000_create_procurement_postal_orders_table.php
-- .forSupplier
-- 2026_11_24_200000_create_sales_chat_visitors_table.php
+- 2026_11_16_230000_create_warranty_tables.php
+- 0001_01_01_000002_create_jobs_table.php
+- 2026_09_24_100000_create_delivery_cities_table.php
+- rename
 - admin.blade.php
 - callback-form.blade.php
 - product.blade.php
@@ -378,23 +377,33 @@
 - wishlist-heart.blade.php
 - pages/info.blade.php
 - alta-tests/README.md
-- SpecTerms.php
+- 2026_10_22_110000_add_role_to_users_table.php
 - 2026_10_01_100100_add_payment_fields_to_orders_table.php
-- 2026_10_22_120000_soft_delete_orders.php
+- 2026_11_16_230200_allow_pending_warranty_start_basis.php
 - 2026_10_26_220701_preserve_conversion_delivery_state.php
 - 2026_10_29_090000_create_social_posts_table.php
+- 2026_11_16_230400_add_sale_date_provenance_to_warranty_certificates.php
+- 2026_11_24_193000_create_sales_chat_tables.php
+- 2026_11_27_010000_add_manual_suspension_to_order_deliveries.php
+- 2026_11_30_120000_add_cash_approval_to_orders_table.php
+- 2026_09_23_140000_create_wishlists_table.php
+- 2026_09_28_120000_create_supplier_stocks_table.php
+- 2026_09_29_150000_create_user_addresses_table.php
+- 2026_10_16_130000_create_settings_table.php
+- 2026_10_26_220702_create_quick_payment_starts.php
+- 2026_11_03_120000_create_payment_callbacks_table.php
 
 ## God Nodes (most connected - your core abstractions)
 1. `Supplier` - 257 edges
-2. `User` - 214 edges
-3. `Product` - 206 edges
-4. `Order` - 189 edges
+2. `User` - 225 edges
+3. `Product` - 209 edges
+4. `Order` - 199 edges
 5. `WarrantyCertificate` - 147 edges
 6. `SocialSettings` - 134 edges
-7. `SocialPublication` - 100 edges
-8. `Category` - 98 edges
-9. `Catalog` - 82 edges
-10. `OrderDelivery` - 80 edges
+7. `Category` - 107 edges
+8. `SocialPublication` - 100 edges
+9. `OrderDelivery` - 94 edges
+10. `Catalog` - 82 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `წესები, რომლებიც არ უნდა დაარღვიო` --references--> `HasTranslations`  [INFERRED]
@@ -403,15 +412,15 @@
   AGENTS.md → app/Services/Payments/PaymentManager.php
 - `გადახდები` --references--> `PaymentManager`  [INFERRED]
   README.md → app/Services/Payments/PaymentManager.php
-- `ენები` --references--> `DatabaseTranslationLoader`  [INFERRED]
-  README.md → app/Support/Translation/DatabaseTranslationLoader.php
 - `მარშრუტები` --references--> `InvoiceController`  [INFERRED]
   README.md → app/Http/Controllers/InvoiceController.php
+- `ენები` --references--> `DatabaseTranslationLoader`  [INFERRED]
+  README.md → app/Support/Translation/DatabaseTranslationLoader.php
 
 ## Import Cycles
 - None detected.
 
-## Communities (557 total, 357 thin omitted)
+## Communities (572 total, 362 thin omitted)
 
 ### Community 0 - "Support/Catalog.php"
 Cohesion: 0.03
@@ -419,115 +428,115 @@ Nodes (11): {closure#1}(), {closure#49}(), {closure#50}(), {closure#53}(), {clos
 
 ### Community 1 - "JsonUploadTest"
 Cohesion: 0.22
-Nodes (3): {closure#10}(), {closure#11}(), JsonUploadTest
+Nodes (4): {closure#22}(), {closure#23}(), {closure#24}(), JsonUploadTest
 
-### Community 2 - "Product"
-Cohesion: 0.04
-Nodes (14): {closure#4}(), FileProductsUnderFilters, {closure#1}(), {closure#2}(), {closure#6}(), ShowProductVariants, Product, {closure#1}() (+6 more)
+### Community 2 - ".defaultCode"
+Cohesion: 0.07
+Nodes (8): {closure#4}(), FileProductsUnderFilters, {closure#13}(), GeorgianSpecTerms, {closure#6}(), ScreenSize, TaxonomyResolver, Text
 
 ### Community 3 - "SupplierStock"
-Cohesion: 0.04
-Nodes (23): {closure#1}(), {closure#3}(), {closure#4}(), {closure#1}(), {closure#2}(), {closure#3}(), SupplierStock, RecordsSkips (+15 more)
+Cohesion: 0.03
+Nodes (33): {closure#1}(), {closure#3}(), {closure#4}(), {closure#1}(), {closure#2}(), {closure#3}(), SupplierStock, ChecksImportSource (+25 more)
 
 ### Community 4 - "Illuminate\Database\Eloquent\Builder"
 Cohesion: 0.04
-Nodes (60): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+52 more)
+Nodes (70): {closure#2}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+62 more)
 
 ### Community 5 - "Illuminate\Database\Eloquent\Relations\BelongsTo"
-Cohesion: 0.04
-Nodes (15): AttributeTranslation, AttributeValueTranslation, CartItem, CategoryTranslation, DeliveryCityTranslation, DeliveryRate, OrderEvent, PaymentMethodTranslation (+7 more)
+Cohesion: 0.03
+Nodes (18): AttributeTranslation, AttributeValueTranslation, CartItem, CategoryTranslation, DeliveryCityTranslation, DeliveryRate, OrderEvent, PaymentMethodTranslation (+10 more)
 
 ### Community 6 - "JsonImportSource"
-Cohesion: 0.06
-Nodes (27): {closure#4}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), JsonImportSource, JsonImportSourceReader, merge() (+19 more)
+Cohesion: 0.23
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), JsonImportSource
 
 ### Community 7 - "AltaDriver"
 Cohesion: 0.04
-Nodes (17): AltaImport, AltaItem, AltaPreview, AltaStock, AltaB2bClient, AltaDriver, {closure#1}(), AltaItemLookup (+9 more)
+Nodes (16): AltaImport, AltaItem, AltaPreview, AltaStock, AltaUrls, {closure#4}(), AltaB2bClient, AltaDriver (+8 more)
 
-### Community 8 - "Illuminate\Support\Facades\Http"
-Cohesion: 0.05
-Nodes (8): {closure#11}(), {closure#12}(), {closure#1}(), {closure#4}(), {closure#1}(), PaymentLines, Figure, Redact
+### Community 8 - "Figure"
+Cohesion: 0.08
+Nodes (6): {closure#11}(), {closure#12}(), {closure#1}(), IngcoDriver, {closure#2}(), Figure
 
 ### Community 9 - "Illuminate\Http\Client\Request"
-Cohesion: 0.04
-Nodes (71): Setting, {closure#1}(), {closure#2}(), {closure#3}(), {closure#5}(), {closure#1}(), {closure#10}(), {closure#11}() (+63 more)
+Cohesion: 0.03
+Nodes (74): Setting, {closure#1}(), {closure#2}(), {closure#3}(), {closure#5}(), {closure#1}(), {closure#10}(), {closure#11}() (+66 more)
 
 ### Community 10 - "ProductSelector"
 Cohesion: 0.06
-Nodes (17): {closure#1}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+9 more)
+Nodes (10): BusinessSuitePreparer, {closure#1}(), {closure#1}(), PostPlanner, PostPreparer, ProductSelector, PostPlannerTest, PostPreparerTest (+2 more)
+
+### Community 11 - "Pixel"
+Cohesion: 0.08
+Nodes (6): {closure#1}(), PixelPurchase, OrderPixelData, {closure#3}(), {closure#5}(), Pixel
 
 ### Community 12 - "Illuminate\Database\Schema\Blueprint"
 Cohesion: 0.04
-Nodes (47): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+39 more)
+Nodes (44): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#1}() (+36 more)
 
 ### Community 13 - "alta/panel.js"
 Cohesion: 0.06
 Nodes (59): Blocked, createAltaReader(), getJson(), show(), tab(), waitLoaded(), pageFetch(), sleep() (+51 more)
 
 ### Community 14 - "Illuminate\Console\Command"
-Cohesion: 0.04
-Nodes (18): AltaUrls, ForgetSupplierCategories, {closure#1}(), GeorgianSpecTerms, {closure#1}(), ImportAll, ImportReport, ImportStockFile (+10 more)
+Cohesion: 0.06
+Nodes (15): CheckEliteAccess, ForgetSupplierCategories, ImportReport, ImportStockFile, PruneProductImages, {closure#1}(), PurgeSupplier, RefreshStock (+7 more)
 
 ### Community 15 - "SalesChatConversation"
-Cohesion: 0.07
-Nodes (18): {closure#10}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), StaffController, {closure#1}() (+10 more)
+Cohesion: 0.06
+Nodes (15): {closure#10}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), StaffController, {closure#1}() (+7 more)
 
 ### Community 16 - "Illuminate\Http\Request"
-Cohesion: 0.08
+Cohesion: 0.07
 Nodes (10): {closure#1}(), WarrantyAgentKeyController, AuthenticateWarrantyAgent, CanonicalHost, EnsureCourierWarrantyAccess, {closure#1}(), EnsureWarrantyEnabled, SecurityHeaders (+2 more)
 
 ### Community 17 - "Catalog"
-Cohesion: 0.06
-Nodes (5): Index, Catalog, Promotion, Promotion, {closure#71}()
+Cohesion: 0.05
+Nodes (7): Index, Catalog, Promotion, Promotion, {closure#2}(), {closure#3}(), {closure#71}()
 
 ### Community 18 - "OrderDelivery"
-Cohesion: 0.10
-Nodes (13): OrderDelivery, {closure#1}(), {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+5 more)
+Cohesion: 0.09
+Nodes (16): OrderDelivery, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#2}(), {closure#3}() (+8 more)
+
+### Community 19 - "Catalog"
+Cohesion: 0.06
+Nodes (3): Answer, Catalog, FilterAliases
 
 ### Community 20 - "WarrantyCertificate"
-Cohesion: 0.12
-Nodes (10): WarrantyCertificate, {closure#1}(), {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+2 more)
+Cohesion: 0.11
+Nodes (10): OrderDeliveryItem, WarrantyCertificate, {closure#1}(), {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
 
 ### Community 21 - "Illuminate\Database\Migrations\Migration"
-Cohesion: 0.03
-Nodes (7): {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}()
+Cohesion: 0.04
+Nodes (12): {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#2}(), driverFor(), up(), {closure#1}() (+4 more)
 
 ### Community 22 - "Illuminate\Database\Seeder"
 Cohesion: 0.05
-Nodes (18): AllmarketSupplierSeeder, AlneoSupplierSeeder, AttributeSeeder, CitrusSupplierSeeder, ComfoSupplierSeeder, DatabaseSeeder, DeliveryCitySeeder, EliteSupplierSeeder (+10 more)
+Nodes (19): AllmarketSupplierSeeder, AlneoSupplierSeeder, AttributeSeeder, CitrusSupplierSeeder, ComfoSupplierSeeder, DatabaseSeeder, DeliveryCitySeeder, EliteSupplierSeeder (+11 more)
 
 ### Community 23 - "Supplier"
-Cohesion: 0.05
-Nodes (14): ImportDoctor, InspectSupplierKeys, MapSupplierCategories, PurgeSupplierProducts, {closure#1}(), {closure#2}(), {closure#1}(), {closure#3}() (+6 more)
-
-### Community 25 - "SocialPublication"
-Cohesion: 0.11
-Nodes (6): SocialPublication, MetaChannelPublisher, PublicationPreparer, {closure#15}(), {closure#4}(), ManualFacebookPublisherTest
-
-### Community 26 - "SalesCatalog"
-Cohesion: 0.09
-Nodes (7): {closure#2}(), SalesAssistant, {closure#18}(), {closure#44}(), SalesCatalog, SalesCatalogQuery, SalesPaymentTerms
+Cohesion: 0.04
+Nodes (13): ImportDoctor, InspectSupplierKeys, PurgeSupplierProducts, {closure#1}(), {closure#2}(), {closure#1}(), {closure#3}(), {closure#5}() (+5 more)
 
 ### Community 27 - "WarrantyPolicy"
 Cohesion: 0.07
-Nodes (11): WarrantyEvent, WarrantyPolicy, WarrantyEventRecorder, {closure#1}(), {closure#2}(), {closure#3}(), WarrantyPolicyManager, {closure#1}() (+3 more)
+Nodes (13): WarrantyPolicy, {closure#1}(), {closure#2}(), WarrantyApproval, WarrantyEventRecorder, {closure#1}(), {closure#2}(), {closure#3}() (+5 more)
 
 ### Community 28 - "Illuminate\Support\Facades\Schema"
 Cohesion: 0.04
-Nodes (16): {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}() (+8 more)
+Nodes (14): {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}(), {closure#1}() (+6 more)
 
 ### Community 29 - "TestCase"
-Cohesion: 0.09
-Nodes (3): TestCase, ReconciliationFairnessTest, SocialTimezoneTest
+Cohesion: 0.07
+Nodes (4): Index, TestCase, ManualHistoryUiTest, ReconciliationFairnessTest
 
 ### Community 30 - "SalesCatalog.php"
 Cohesion: 0.04
-Nodes (28): AttributeValue, ProductSpec, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}() (+20 more)
+Nodes (30): AttributeValue, {closure#1}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}() (+22 more)
 
-### Community 31 - "Social/Index.php"
-Cohesion: 0.08
-Nodes (7): {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), BusinessSuitePreparer, {closure#1}(), {closure#2}()
+### Community 31 - "Order"
+Cohesion: 0.07
+Nodes (14): {closure#1}(), {closure#3}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), Show, SendsToBank (+6 more)
 
 ### Community 32 - "DescriptionMainCharacteristic"
 Cohesion: 0.17
@@ -538,64 +547,72 @@ Cohesion: 0.08
 Nodes (4): gt(), Vt, Wt(), zt()
 
 ### Community 34 - "WarrantyCustomServiceRoutes"
-Cohesion: 0.11
-Nodes (5): {closure#1}(), {closure#2}(), UiTranslation, {closure#1}(), DatabaseTranslationLoader
+Cohesion: 0.19
+Nodes (3): {closure#1}(), {closure#2}(), UiTranslation
 
 ### Community 35 - "SocialSettings"
-Cohesion: 0.12
-Nodes (5): SocialSettings, {closure#1}(), {closure#3}(), SocialSettingsTest, StoryCapabilityRecoveryTest
+Cohesion: 0.11
+Nodes (5): SocialSettings, {closure#5}(), {closure#3}(), SocialSettingsTest, StoryCapabilityRecoveryTest
 
 ### Community 36 - "PostArtwork"
-Cohesion: 0.10
-Nodes (14): PostArtwork, WarrantyPrivateStorage, check(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+6 more)
+Cohesion: 0.12
+Nodes (12): PostArtwork, check(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+4 more)
 
 ### Community 37 - "WarrantyDocumentStore"
-Cohesion: 0.15
-Nodes (4): WarrantyDocument, {closure#1}(), WarrantyDocumentStore, WarrantySnapshotBuilder
+Cohesion: 0.08
+Nodes (9): PublicWarrantyController, WarrantyDocument, WarrantyCertificateFiles, {closure#1}(), WarrantyDocumentStore, WarrantyLink, WarrantyPrivateStorage, WarrantySnapshotBuilder (+1 more)
 
 ### Community 38 - "SalesCatalogFilters.php"
+Cohesion: 0.04
+Nodes (34): {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}(), {closure#19}(), {closure#20}() (+26 more)
+
+### Community 39 - "WarrantyPdf"
 Cohesion: 0.07
-Nodes (24): {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}(), {closure#19}() (+16 more)
+Nodes (7): WarrantyDealerForm, {closure#1}(), WarrantyPdf, {closure#4}(), WarrantyServiceDirectory, WarrantySupplierIdentity, resource_path()
 
 ### Community 40 - "ProcurementBoard"
 Cohesion: 0.14
 Nodes (7): ProcurementItem, {closure#10}(), {closure#11}(), {closure#3}(), {closure#8}(), {closure#9}(), ProcurementBoard
 
 ### Community 41 - "SalesChatSettings"
-Cohesion: 0.13
-Nodes (4): PresenceController, SalesChatPresenceController, SalesChatPresence, SalesChatVisitorHistory
+Cohesion: 0.09
+Nodes (6): SalesChatSetupController, PresenceController, SalesChatPresenceController, SalesChatPresence, SalesChatSettings, SalesChatVisitorHistory
 
 ### Community 42 - ".events"
-Cohesion: 0.06
-Nodes (10): {closure#1}(), {closure#2}(), {closure#4}(), EditsOrder, {closure#2}(), {closure#3}(), {closure#4}(), Show (+2 more)
+Cohesion: 0.09
+Nodes (6): {closure#1}(), {closure#2}(), {closure#4}(), EditsOrder, {closure#1}(), OrderLines
 
-### Community 43 - "Livewire\Component"
-Cohesion: 0.04
-Nodes (9): ResetPassword, CallbackForm, Home, Bundle, {closure#2}(), BuyBox, {closure#2}(), {closure#3}() (+1 more)
+### Community 44 - "HasTranslations"
+Cohesion: 0.09
+Nodes (8): HasTranslations, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#7}(), {closure#8}()
 
 ### Community 45 - "PagePublisher"
 Cohesion: 0.11
-Nodes (5): SocialPost, PagePublisher, {closure#14}(), NativeFacebookFeedTest, PagePublisherTest
+Nodes (3): PagePublisher, NativeFacebookFeedTest, PagePublisherTest
+
+### Community 46 - "SalesFeatureEvidence.php"
+Cohesion: 0.06
+Nodes (30): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+22 more)
 
 ### Community 47 - ".trim"
-Cohesion: 0.11
-Nodes (7): {closure#2}(), HeaderSearch, KontaktClient, {closure#2}(), {closure#3}(), ZoommerDriver, {closure#1}()
+Cohesion: 0.10
+Nodes (9): {closure#1}(), KontaktClient, {closure#2}(), {closure#4}(), {closure#5}(), {closure#4}(), {closure#1}(), {closure#2}() (+1 more)
 
 ### Community 48 - "PriceListLoader"
-Cohesion: 0.09
-Nodes (3): Upload, PriceListLoader, XlsxReader
+Cohesion: 0.12
+Nodes (3): ImportSupplierFile, Upload, PriceListLoader
 
 ### Community 50 - "ProcurementPostal.php"
-Cohesion: 0.09
-Nodes (4): ProcurementPostalOrder, {closure#3}(), {closure#5}(), ProcurementPostal
+Cohesion: 0.10
+Nodes (3): {closure#3}(), {closure#5}(), ProcurementPostal
 
 ### Community 51 - "n"
 Cohesion: 0.18
 Nodes (37): e(), a(), ae(), b(), t(), be(), C(), ce() (+29 more)
 
-### Community 52 - "AltaStockFeedTest.php"
-Cohesion: 0.09
-Nodes (6): {closure#1}(), {closure#2}(), Index, AltaStockFeed, {closure#1}(), SupplierFloor
+### Community 52 - "ProductImporter"
+Cohesion: 0.12
+Nodes (4): {closure#1}(), {closure#5}(), ProductImporter, SsdCapacity
 
 ### Community 53 - "PaymentMethod"
 Cohesion: 0.12
@@ -606,68 +623,68 @@ Cohesion: 0.13
 Nodes (5): {closure#1}(), CredoRequest, CredoController, CredoInstallment, CredoSplit
 
 ### Community 55 - "Illuminate\Support\Collection"
-Cohesion: 0.22
-Nodes (5): {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#7}()
+Cohesion: 0.07
+Nodes (12): {closure#3}(), {closure#4}(), MergeAttributeValues, {closure#2}(), OfferMoreFilters, {closure#3}(), {closure#4}(), {closure#5}() (+4 more)
 
 ### Community 56 - "Orders/Index.php"
 Cohesion: 0.07
-Nodes (8): {closure#1}(), {closure#18}(), {closure#20}(), {closure#21}(), {closure#4}(), {closure#5}(), {closure#6}(), Index
+Nodes (9): {closure#1}(), {closure#19}(), {closure#20}(), {closure#22}(), {closure#23}(), {closure#4}(), {closure#5}(), {closure#7}() (+1 more)
 
 ### Community 57 - "vendors.min.js"
 Cohesion: 0.12
 Nodes (22): de(), Ee(), fe(), getDataAttributes(), he(), Ie(), je(), ke() (+14 more)
 
-### Community 58 - "OrderPanel.php"
+### Community 58 - ".answer"
 Cohesion: 0.15
-Nodes (7): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}()
+Nodes (3): {closure#12}(), {closure#9}(), SalesAssistant
 
 ### Community 59 - "Index"
 Cohesion: 0.04
-Nodes (12): Index, {closure#10}(), {closure#11}(), {closure#18}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}() (+4 more)
+Nodes (12): Index, {closure#10}(), {closure#11}(), {closure#14}(), {closure#18}(), {closure#3}(), {closure#6}(), {closure#7}() (+4 more)
 
 ### Community 60 - "User"
-Cohesion: 0.06
-Nodes (13): SocialPublishingController, Show, {closure#3}(), User, {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+5 more)
+Cohesion: 0.08
+Nodes (10): SocialPublishingController, Show, User, {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#2}() (+2 more)
 
 ### Community 61 - "Mapping/Index.php"
 Cohesion: 0.14
 Nodes (3): {closure#3}(), {closure#4}(), Index
 
 ### Community 63 - "EliteDriver"
-Cohesion: 0.07
-Nodes (7): ChecksImportSource, ScansIdRange, EliteClient, {closure#3}(), EliteDriver, ManualLedgerDriver, SyncsStockFile
+Cohesion: 0.09
+Nodes (7): ScansIdRange, EliteClient, {closure#3}(), EliteDriver, {closure#2}(), {closure#3}(), SyncsStockFile
 
 ### Community 64 - "MultiChannelPublisher"
-Cohesion: 0.10
-Nodes (7): SocialRun, {closure#5}(), MultiChannelPublisher, {closure#2}(), {closure#4}(), {closure#5}(), MultiChannelPublisherTest
+Cohesion: 0.13
+Nodes (3): {closure#5}(), MultiChannelPublisher, MultiChannelPublisherTest
+
+### Community 65 - "SocialPublication"
+Cohesion: 0.11
+Nodes (9): {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), SocialPublication, MetaChannelPublisher, {closure#15}(), {closure#4}() (+1 more)
 
 ### Community 66 - "json-panel.test.mjs"
 Cohesion: 0.07
 Nodes (12): open(), clone(), fixture(), source, until(), blade, expression, before() (+4 more)
 
 ### Community 67 - "OrderCompletedNotice"
+Cohesion: 0.14
+Nodes (4): OrderCompletedNotice, OrderInvoice, OrderPlaced, OrderStatusChanged
+
+### Community 68 - "OrderPanel.php"
 Cohesion: 0.06
-Nodes (12): {closure#1}(), {closure#3}(), SendsToBank, OrderPlaced, OrderCompletedNotice, OrderInvoice, OrderPlaced, OrderStatusChanged (+4 more)
+Nodes (19): {closure#1}(), CourierWarrantyController, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+11 more)
 
-### Community 68 - "WarrantySms"
-Cohesion: 0.13
-Nodes (8): {closure#1}(), {closure#2}(), CourierWarrantyController, WarrantySmsMessage, WarrantyCourierAccess, WarrantyCourierSerial, {closure#1}(), WarrantySms
-
-### Community 69 - "Illuminate\Support\Facades\DB"
-Cohesion: 0.05
-Nodes (9): {closure#1}(), {closure#3}(), {closure#2}(), {closure#4}(), {closure#5}(), {closure#5}(), {closure#6}(), {closure#7}() (+1 more)
+### Community 69 - "SalesChatPresence.php"
+Cohesion: 0.25
+Nodes (3): {closure#5}(), {closure#6}(), {closure#7}()
 
 ### Community 70 - "web.php"
-Cohesion: 0.11
-Nodes (3): BusinessSuiteBundleController, PaymentController, SocialAuthController
+Cohesion: 0.10
+Nodes (3): AuthController, BusinessSuiteBundleController, SocialAuthController
 
 ### Community 71 - "Illuminate\Database\Eloquent\Relations\HasMany"
-Cohesion: 0.06
-Nodes (8): MergeGuestCart, Cart, {closure#2}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#1}()
-
-### Community 72 - "Illuminate\Validation\ValidationException"
 Cohesion: 0.08
-Nodes (6): {closure#1}(), FacebookVideoFeed, AltaImageCache, ImageDownloader, {closure#1}(), ProductMedia
+Nodes (8): Brand, {closure#2}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#6}(), {closure#52}(), {closure#9}()
 
 ### Community 73 - "alta-json-exporter/panel.js"
 Cohesion: 0.17
@@ -678,132 +695,120 @@ Cohesion: 0.16
 Nodes (31): h(), i(), j(), k(), l(), m(), n(), o() (+23 more)
 
 ### Community 75 - ".response"
-Cohesion: 0.14
-Nodes (5): AltaItemController, AltaStockFeedController, BogInstallmentController, CronController, WarrantyAgentController
-
-### Community 76 - "Services.php"
-Cohesion: 0.09
-Nodes (10): Index, AuthorizesWarranties, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+2 more)
-
-### Community 77 - "CitrusClient"
 Cohesion: 0.12
-Nodes (3): Links, CitrusClient, CitrusLinks
+Nodes (7): AltaItemController, BogInstallmentController, CronController, {closure#5}(), SalesChatController, WarrantyAgentController, SalesChatContact
 
-### Community 78 - "Products/Index.php"
-Cohesion: 0.05
+### Community 78 - "Index"
+Cohesion: 0.14
 Nodes (3): {closure#15}(), {closure#17}(), Index
 
 ### Community 80 - "SocialFeedLink"
-Cohesion: 0.16
+Cohesion: 0.13
 Nodes (4): SocialFeedImageController, SocialFeedLink, FacebookLinkFormatTest, SocialFeedLinkTest
 
 ### Community 81 - "social-tests/TestCase.php"
 Cohesion: 0.06
-Nodes (10): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+2 more)
+Nodes (9): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
 
 ### Community 82 - "AltaClient"
-Cohesion: 0.14
+Cohesion: 0.12
 Nodes (3): AltaDetails, AltaClient, AltaClientTest
 
 ### Community 83 - "Deliveries/Index.php"
-Cohesion: 0.07
-Nodes (14): {closure#1}(), {closure#10}(), {closure#13}(), {closure#14}(), {closure#16}(), {closure#17}(), {closure#18}(), {closure#2}() (+6 more)
+Cohesion: 0.08
+Nodes (13): {closure#1}(), {closure#11}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#18}(), {closure#19}(), {closure#2}() (+5 more)
 
-### Community 85 - "RuntimeException"
-Cohesion: 0.07
-Nodes (7): ImportProductJob, SendPixelEventJob, SendSmsJob, BlockedByElite, BlockedByZoommer, SourceUnavailable, {closure#1}()
-
-### Community 86 - "Symfony\Component\HttpFoundation\BinaryFileResponse"
-Cohesion: 0.07
-Nodes (8): FeedController, PublicWarrantyController, WarrantyController, WarrantyServiceTemplateController, WarrantyCertificateFiles, WarrantyLink, WarrantyPdf, resource_path()
+### Community 85 - "ImportProductJob"
+Cohesion: 0.11
+Nodes (5): ImportProductJob, {closure#1}(), SendPixelEventJob, SendSmsJob, {closure#2}()
 
 ### Community 89 - "Measure"
-Cohesion: 0.11
-Nodes (4): FillFiltersFromNames, {closure#5}(), ScreenSize, Measure
+Cohesion: 0.08
+Nodes (7): {closure#1}(), {closure#14}(), {closure#3}(), {closure#6}(), FillFiltersFromNames, {closure#5}(), Measure
 
 ### Community 92 - "H"
 Cohesion: 0.10
 Nodes (4): H(), q, sn, Xe()
 
 ### Community 93 - "JsonImportFileController"
-Cohesion: 0.21
+Cohesion: 0.17
 Nodes (4): JsonImportFileController, JsonImportSourceException, {closure#1}(), JsonImportFileControllerTest
 
 ### Community 94 - "Slide"
-Cohesion: 0.15
-Nodes (7): {closure#3}(), Slide, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}()
+Cohesion: 0.09
+Nodes (11): {closure#1}(), {closure#2}(), {closure#3}(), {closure#5}(), Index, Slide, {closure#1}(), {closure#2}() (+3 more)
 
 ### Community 96 - "PaymentTransaction"
-Cohesion: 0.10
-Nodes (6): PaymentTransaction, BogCard, BogInstallment, PaymentDriver, {closure#1}(), {closure#2}()
+Cohesion: 0.07
+Nodes (8): PaymentTransaction, BlockedByElite, BlockedByZoommer, BogCard, PaymentDriver, PaymentLines, {closure#1}(), {closure#2}()
 
-### Community 99 - "FillFiltersFromNames.php"
-Cohesion: 0.09
-Nodes (6): {closure#1}(), {closure#13}(), {closure#14}(), {closure#3}(), {closure#6}(), Palette
+### Community 97 - "MetromartClient"
+Cohesion: 0.11
+Nodes (3): {closure#4}(), IngcoClient, MetromartClient
 
 ### Community 101 - "PaymentManager"
-Cohesion: 0.13
-Nodes (4): CheckPayments, WirePaymentMethods, PaymentCheck, PaymentManager
+Cohesion: 0.17
+Nodes (5): CheckPayments, WirePaymentMethods, PaymentController, PaymentCheck, PaymentManager
 
 ### Community 102 - ".amount"
-Cohesion: 0.15
-Nodes (4): {closure#1}(), {closure#2}(), TanTanClient, TanTanDriver
+Cohesion: 0.09
+Nodes (5): {closure#1}(), {closure#2}(), TanTanClient, TanTanDriver, SourceUnavailable
 
-### Community 103 - "Variants.php"
-Cohesion: 0.12
-Nodes (4): {closure#1}(), {closure#3}(), {closure#4}(), Variants
-
-### Community 105 - "PrimaryFeature.php"
-Cohesion: 0.12
-Nodes (4): {closure#1}(), {closure#4}(), LaptopSsd, SsdCapacity
+### Community 105 - "Category.php"
+Cohesion: 0.08
+Nodes (7): {closure#1}(), {closure#2}(), {closure#1}(), {closure#4}(), LaptopSsd, {closure#27}(), CategoryTree
 
 ### Community 106 - "Seo"
-Cohesion: 0.13
-Nodes (4): product_title(), Product, Promotions, Seo
+Cohesion: 0.09
+Nodes (5): product_title(), {closure#1}(), Product, {closure#3}(), Seo
 
 ### Community 107 - "Create"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (6): InvoiceController, {closure#1}(), {closure#2}(), Create, InvoicePdf, BankAccounts
 
 ### Community 108 - "Category"
-Cohesion: 0.04
-Nodes (31): {closure#2}(), {closure#3}(), ResetAttributeMappings, {closure#1}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+23 more)
+Cohesion: 0.05
+Nodes (27): {closure#2}(), {closure#3}(), {closure#4}(), ResetAttributeMappings, {closure#1}(), {closure#1}(), {closure#2}(), Category (+19 more)
 
 ### Community 109 - "Language"
-Cohesion: 0.10
-Nodes (11): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#5}(), {closure#1}(), {closure#2}(), {closure#3}() (+3 more)
+Cohesion: 0.15
+Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#6}(), Language
 
 ### Community 111 - "alta-json-exporter/manifest.json"
 Cohesion: 0.08
 Nodes (23): action, default_icon, default_title, background, service_worker, type, content_security_policy, extension_pages (+15 more)
 
 ### Community 112 - "ProductImage"
-Cohesion: 0.18
+Cohesion: 0.17
 Nodes (7): BuildThumbnails, {closure#2}(), {closure#1}(), ProductImage, Thumbnailer, {closure#76}(), {closure#77}()
 
-### Community 115 - "ThermocenterClient"
-Cohesion: 0.16
-Nodes (3): {closure#2}(), ThermocenterClient, ThermocenterDriver
+### Community 113 - "MergeAttributes.php"
+Cohesion: 0.11
+Nodes (5): {closure#10}(), {closure#3}(), {closure#4}(), {closure#7}(), MergeAttributes
+
+### Community 114 - "Index"
+Cohesion: 0.12
+Nodes (5): {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), Index
 
 ### Community 116 - "sweetalert2.all.min.js"
 Cohesion: 0.11
 Nodes (7): dt(), at(), e, it(), pt(), rn, ut
 
 ### Community 119 - "Controller"
-Cohesion: 0.11
-Nodes (6): SalesChatSetupController, AuthController, Controller, KnowledgeController, SalesChatKnowledge, SalesChatSettings
+Cohesion: 0.16
+Nodes (4): Controller, KnowledgeController, WarrantyServiceTemplateController, SalesChatKnowledge
 
 ### Community 121 - "OrderItem"
-Cohesion: 0.18
-Nodes (3): OrderItem, OrderFulfillmentObserver, {closure#1}()
+Cohesion: 0.15
+Nodes (4): OrderItem, OrderFulfillmentObserver, {closure#14}(), {closure#1}()
 
 ### Community 122 - "alta-json-exporter/core.js"
 Cohesion: 0.22
 Nodes (17): assertStockFresh(), candidateIds(), detailsUrl(), exactDetails(), itemCode(), MAX_CANDIDATES, parseCodes(), parseFeed() (+9 more)
 
 ### Community 125 - "deliveries/index.blade.php"
-Cohesion: 0.10
-Nodes (19): closeModal, loadMoreHistory, openCancel, openCashReceipt, openComment, openCorrection, openDelivered, openEdit (+11 more)
+Cohesion: 0.09
+Nodes (22): closeModal, loadMoreHistory, openCancel, openCashReceipt, openComment, openCorrection, openDelivered, openEdit (+14 more)
 
 ### Community 126 - "photos.test.mjs"
 Cohesion: 0.14
@@ -811,7 +816,7 @@ Nodes (13): base64(), createPhotoCollector(), collectOne(), imageUrls(), MAX_IMA
 
 ### Community 128 - "Attribute"
 Cohesion: 0.05
-Nodes (14): {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#5}(), {closure#7}(), {closure#2}(), Attribute (+6 more)
+Nodes (15): {closure#10}(), {closure#12}(), {closure#13}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), Attribute (+7 more)
 
 ### Community 130 - "package.json"
 Cohesion: 0.13
@@ -841,8 +846,12 @@ Nodes (4): {closure#12}(), {closure#4}(), {closure#9}(), EnglishProducts
 Cohesion: 0.17
 Nodes (6): AltaJsonAssets, AltaJsonAssetsTest, {closure#1}(), {closure#2}(), {closure#3}(), storeFixture()
 
+### Community 139 - "ElitlightDriver"
+Cohesion: 0.17
+Nodes (3): {closure#1}(), ElitlightClient, ElitlightDriver
+
 ### Community 140 - "MagiToysClient"
-Cohesion: 0.20
+Cohesion: 0.18
 Nodes (3): {closure#1}(), {closure#3}(), MagiToysClient
 
 ### Community 141 - "WarrantySupplierEditor"
@@ -853,21 +862,21 @@ Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), WarrantySupplierEditor
 Cohesion: 0.19
 Nodes (3): at(), ct(), lt()
 
-### Community 143 - "IAPI.GE — ონლაინ ელექტრონიკის მაღაზია"
-Cohesion: 0.12
-Nodes (15): IAPI.GE — agent guidelines, კოდის სტილი, სადაც ლოგიკა ცხოვრობს, სიფრთხილის ადგილები, სტეკი და გარემო, წესები, რომლებიც არ უნდა დაარღვიო, IAPI.GE — ონლაინ ელექტრონიკის მაღაზია, ადმინი (+7 more)
+### Community 143 - "AppServiceProvider.php"
+Cohesion: 0.05
+Nodes (21): IAPI.GE — agent guidelines, კოდის სტილი, სადაც ლოგიკა ცხოვრობს, სიფრთხილის ადგილები, სტეკი და გარემო, წესები, რომლებიც არ უნდა დაარღვიო, AppServiceProvider, {closure#1}() (+13 more)
 
 ### Community 144 - "SitemapController.php"
 Cohesion: 0.23
 Nodes (4): {closure#1}(), {closure#2}(), {closure#4}(), SitemapController
 
-### Community 146 - "AlneoClient"
-Cohesion: 0.20
-Nodes (3): {closure#4}(), AlneoClient, {closure#1}()
-
 ### Community 147 - "ProductOffer"
-Cohesion: 0.07
-Nodes (11): {closure#1}(), RepairSupplierKeys, {closure#1}(), {closure#3}(), ProductOffer, AlneoDriver, {closure#1}(), {closure#2}() (+3 more)
+Cohesion: 0.06
+Nodes (10): {closure#4}(), {closure#1}(), {closure#3}(), ProductOffer, AlneoDriver, {closure#1}(), {closure#2}(), {closure#3}() (+2 more)
+
+### Community 149 - "FilterMeasure"
+Cohesion: 0.12
+Nodes (3): {closure#42}(), {closure#41}(), FilterMeasure
 
 ### Community 150 - "products/index.blade.php"
 Cohesion: 0.12
@@ -879,82 +888,98 @@ Nodes (13): allowedUrl(), bounded(), createBrowserReader(), languageRule(), navi
 
 ### Community 152 - "orders/show.blade.php"
 Cohesion: 0.12
-Nodes (15): addNote, askBank, changeStatus, markPaid, recalculateShipping, renewPayLink, add, admin.warranties.order-panel (+7 more)
+Nodes (16): addNote, approveCash, askBank, changeStatus, markPaid, recalculateShipping, renewPayLink, add (+8 more)
 
 ### Community 153 - "Index"
 Cohesion: 0.17
 Nodes (3): {closure#16}(), {closure#17}(), Index
 
-### Community 154 - "Services.php"
-Cohesion: 0.06
-Nodes (5): Index, Brand, {closure#5}(), {closure#52}(), {closure#9}()
+### Community 155 - "AltaJson"
+Cohesion: 0.14
+Nodes (3): AltaJson, AltaPaste, AltaJsonTest
 
 ### Community 156 - "PrimaryFeatureFormatter"
 Cohesion: 0.12
 Nodes (3): PrimaryFeature, {closure#4}(), PrimaryFeatureFormatter
+
+### Community 157 - "AltaStockFeedTest"
+Cohesion: 0.12
+Nodes (4): AltaStockFeedController, AltaStockFeed, {closure#1}(), AltaStockFeedTest
 
 ### Community 158 - "resources/js/app.js"
 Cohesion: 0.17
 Nodes (12): bindRails(), focusSearch(), rememberConsent(), setAuthMode(), showCookieBar(), closePanels(), isNarrow(), openPanel() (+4 more)
 
 ### Community 159 - "GeorgianProducts.php"
-Cohesion: 0.26
+Cohesion: 0.19
 Nodes (3): {closure#1}(), GeorgianProducts, ProductNames
 
-### Community 161 - ".config"
-Cohesion: 0.14
-Nodes (5): {closure#1}(), {closure#1}(), ZoommerClient, TbcInstallment, WarrantySmsGateway
+### Community 160 - "initChat"
+Cohesion: 0.25
+Nodes (18): clientMessageId(), initChat(), chooseProduct(), makeBubble(), makeCard(), makeOrderAction(), poll(), post() (+10 more)
 
-### Community 162 - "OperatorSalesReport.php"
-Cohesion: 0.23
-Nodes (3): {closure#2}(), {closure#3}(), OperatorSalesReport
+### Community 161 - ".config"
+Cohesion: 0.10
+Nodes (6): {closure#1}(), {closure#1}(), ZoommerClient, BogInstallment, TbcInstallment, {closure#6}()
 
 ### Community 163 - "CategoryMainCharacteristicRules"
-Cohesion: 0.18
+Cohesion: 0.24
 Nodes (3): {closure#42}(), CategoryMainCharacteristicRules, {closure#1}()
 
 ### Community 164 - "alta/manifest.json"
 Cohesion: 0.13
 Nodes (14): action, default_title, background, service_worker, type, content_security_policy, extension_pages, description (+6 more)
 
+### Community 166 - "AltaDriverTest"
+Cohesion: 0.20
+Nodes (3): AltaDriverTest, __construct(), driver()
+
 ### Community 167 - "Json"
-Cohesion: 0.15
-Nodes (5): Json, {closure#20}(), {closure#22}(), {closure#23}(), {closure#24}()
+Cohesion: 0.12
+Nodes (10): Json, {closure#14}(), {closure#18}(), {closure#21}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+2 more)
 
 ### Community 168 - "PaymentCallback"
-Cohesion: 0.24
+Cohesion: 0.22
 Nodes (3): {closure#1}(), PaymentCallbacks, PaymentCallback
 
 ### Community 169 - ".make"
-Cohesion: 0.27
-Nodes (3): {closure#4}(), {closure#5}(), DemoCatalogSeeder
+Cohesion: 0.08
+Nodes (6): {closure#14}(), {closure#5}(), {closure#7}(), {closure#12}(), Slug, DemoCatalogSeeder
 
-### Community 173 - "Category.php"
-Cohesion: 0.21
-Nodes (3): {closure#1}(), {closure#2}(), CategoryTree
+### Community 171 - "Illuminate\Support\Facades\DB"
+Cohesion: 0.05
+Nodes (6): AuthModal, {closure#1}(), {closure#1}(), {closure#1}(), SupplierItemCodes, AltaImageCache
 
-### Community 174 - "OrderDeliveryItem"
-Cohesion: 0.10
-Nodes (7): OrderDeliveryItem, {closure#11}(), {closure#12}(), {closure#4}(), {closure#5}(), SupplierItemIdentity, WarrantySupplierIdentity
+### Community 173 - "initChat"
+Cohesion: 0.25
+Nodes (18): clientMessageId(), initChat(), chooseProduct(), makeBubble(), makeCard(), makeOrderAction(), poll(), post() (+10 more)
+
+### Community 174 - "SupplierItemIdentity.php"
+Cohesion: 0.25
+Nodes (3): {closure#4}(), {closure#5}(), SupplierItemIdentity
+
+### Community 175 - "GoogleFeed"
+Cohesion: 0.14
+Nodes (4): GoogleFeed, {closure#1}(), {closure#8}(), Gtin
 
 ### Community 177 - "AltaBrowserControllerTest"
-Cohesion: 0.19
-Nodes (3): AltaBrowserController, AltaBrowserControllerTest, {closure#5}()
+Cohesion: 0.13
+Nodes (5): AltaBrowserController, AltaBrowserControllerTest, b2b(), {closure#5}(), __construct()
+
+### Community 180 - "initChat"
+Cohesion: 0.25
+Nodes (18): clientMessageId(), initChat(), chooseProduct(), makeBubble(), makeCard(), makeOrderAction(), poll(), post() (+10 more)
 
 ### Community 181 - "Orders/Create.php"
-Cohesion: 0.09
-Nodes (3): {closure#7}(), CallbackRequest, UserAddress
+Cohesion: 0.08
+Nodes (5): {closure#1}(), {closure#3}(), DeliveryCity, UserAddress, DeliveryCalculator
 
 ### Community 182 - "Store"
-Cohesion: 0.16
+Cohesion: 0.19
 Nodes (3): PageController, Store, მარშრუტები
 
-### Community 184 - "WarrantyApproval.php"
-Cohesion: 0.18
-Nodes (4): {closure#1}(), {closure#2}(), {closure#4}(), WarrantyApproval
-
 ### Community 191 - "WarrantyCustomServiceRoutes"
-Cohesion: 0.29
+Cohesion: 0.26
 Nodes (3): {closure#1}(), {closure#2}(), WarrantyCustomServiceRoutes
 
 ### Community 192 - "orders/create.blade.php"
@@ -970,16 +995,12 @@ Cohesion: 0.29
 Nodes (8): importDocument(), MAX_IMPORT_BYTES, MAX_IMPORT_PRODUCTS, planImportParts(), serializeImportPart(), completeAssets(), assets, row
 
 ### Community 196 - "ImageDeduper"
-Cohesion: 0.31
+Cohesion: 0.27
 Nodes (3): {closure#2}(), DedupeProductImages, ImageDeduper
 
-### Community 197 - ".save"
-Cohesion: 0.16
-Nodes (10): AltaPaste, {closure#14}(), {closure#18}(), {closure#21}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+2 more)
-
-### Community 198 - "Pixel.php"
-Cohesion: 0.15
-Nodes (3): OrderPixelData, {closure#3}(), {closure#5}()
+### Community 197 - "OperatorSalesReport.php"
+Cohesion: 0.12
+Nodes (7): {closure#14}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}(), {closure#9}()
 
 ### Community 199 - "promotions/index.blade.php"
 Cohesion: 0.20
@@ -992,6 +1013,14 @@ Nodes (9): deleteValue, disableAll, enableUseful, delete, edit, resetFilters, sh
 ### Community 201 - "social/index.blade.php"
 Cohesion: 0.20
 Nodes (9): newManualRequest, prepareForSuite, preparePostForSuite, prepareToday, publishNow, refreshConnection, regenerateToday, resetArtwork (+1 more)
+
+### Community 202 - "JsonImportSourceTest.php"
+Cohesion: 0.20
+Nodes (11): {closure#1}(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#2}(), {closure#6}() (+3 more)
+
+### Community 205 - "SocialPost"
+Cohesion: 0.06
+Nodes (18): SocialPost, {closure#1}(), {closure#2}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+10 more)
 
 ### Community 208 - "mapping/index.blade.php"
 Cohesion: 0.22
@@ -1025,21 +1054,25 @@ Nodes (7): addSpec, deleteImage, deleteSpec, makeMain, save, saveAndPublish, upl
 Cohesion: 0.17
 Nodes (7): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}()
 
+### Community 218 - "Livewire\Component"
+Cohesion: 0.09
+Nodes (6): Dashboard, ResetPassword, HeaderSearch, Home, Promotions, WishlistHeart
+
 ### Community 219 - "bootstrap/app.php"
 Cohesion: 0.20
 Nodes (3): {closure#1}(), {closure#3}(), {closure#4}()
 
-### Community 220 - "MergeAttributes.php"
-Cohesion: 0.18
-Nodes (3): {closure#10}(), {closure#3}(), {closure#4}()
+### Community 220 - "MapSupplierCategories.php"
+Cohesion: 0.24
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), MapSupplierCategories
 
 ### Community 221 - "DeliveryAccounting.php"
-Cohesion: 0.17
-Nodes (4): {closure#1}(), DeliveryAccounting, {closure#1}(), OrderRestorer
+Cohesion: 0.10
+Nodes (12): {closure#1}(), {closure#2}(), {closure#4}(), {closure#5}(), {closure#6}(), CourierCashReport, {closure#1}(), {closure#2}() (+4 more)
 
-### Community 222 - "ProductSelector.php"
-Cohesion: 0.29
-Nodes (5): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}()
+### Community 222 - "SalesPromotions"
+Cohesion: 0.16
+Nodes (4): {closure#10}(), {closure#43}(), SalesPaymentTerms, SalesPromotions
 
 ### Community 224 - "policies.blade.php"
 Cohesion: 0.25
@@ -1069,9 +1102,9 @@ Nodes (8): _e(), a(), i(), n(), o(), r(), s(), t()
 Cohesion: 0.54
 Nodes (7): checkCancelled(), createJsonUploader(), request(), jsonResponse(), statusCode(), uploadError(), validateFile()
 
-### Community 233 - "MergeAttributeValues.php"
-Cohesion: 0.20
-Nodes (3): {closure#3}(), {closure#4}(), MergeAttributeValues
+### Community 233 - "Order.php"
+Cohesion: 0.18
+Nodes (3): {closure#3}(), {closure#4}(), {closure#5}()
 
 ### Community 237 - "run.blade.php"
 Cohesion: 0.29
@@ -1081,13 +1114,13 @@ Nodes (6): clearFailed, clearQueue, run, runSelected, stopWorking, workHere
 Cohesion: 0.29
 Nodes (7): pestphp/pest-plugin, php-http/discovery, config, allow-plugins, optimize-autoloader, preferred-install, sort-packages
 
-### Community 239 - "2026_09_22_100400_create_attributes_tables.php"
-Cohesion: 0.29
-Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
-
 ### Community 240 - "2026_10_08_160000_add_slug_to_promotion_translations.php"
 Cohesion: 0.33
 Nodes (5): backfill(), {closure#1}(), {closure#2}(), {closure#3}(), up()
+
+### Community 241 - ".append"
+Cohesion: 0.29
+Nodes (4): {closure#11}(), {closure#3}(), {closure#4}(), {closure#5}()
 
 ### Community 242 - "2026_11_18_120000_create_procurement_tables.php"
 Cohesion: 0.33
@@ -1097,14 +1130,6 @@ Nodes (5): {closure#1}(), {closure#2}(), {closure#3}(), exists(), up()
 Cohesion: 0.29
 Nodes (6): create, delete, edit, resetFilters, save, toggleFeatured
 
-### Community 246 - "Models/Product.php"
-Cohesion: 0.22
-Nodes (7): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#7}(), {closure#8}()
-
-### Community 247 - "Services/Cart.php"
-Cohesion: 0.17
-Nodes (3): ProductInteraction, {closure#3}(), Wishlist
-
 ### Community 248 - "app.blade.php"
 Cohesion: 0.33
 Nodes (5): auth-modal, partials.pixel, partials.schema, partials.seo, sales-chat.widget
@@ -1113,23 +1138,15 @@ Nodes (5): auth-modal, partials.pixel, partials.schema, partials.seo, sales-chat
 Cohesion: 0.33
 Nodes (6): autoload, files, psr-4, App\\, Database\\Factories\\, Database\\Seeders\\
 
-### Community 250 - "0001_01_01_000000_create_users_table.php"
-Cohesion: 0.33
-Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
-
 ### Community 251 - "2026_09_24_110000_create_delivery_rates_table.php"
 Cohesion: 0.33
 Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
-### Community 252 - "2026_09_28_092041_create_promotion_table.php"
-Cohesion: 0.33
-Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
+### Community 252 - "ShowProductVariants.php"
+Cohesion: 0.22
+Nodes (3): {closure#2}(), {closure#6}(), ShowProductVariants
 
 ### Community 254 - "2026_10_12_090000_add_social_login_to_users_table.php"
-Cohesion: 0.33
-Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
-
-### Community 255 - "2026_11_17_120000_add_scoped_warranty_approvals.php"
 Cohesion: 0.33
 Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
@@ -1156,6 +1173,14 @@ Nodes (4): cancelLoad, confirmLoad, load, queueImport
 ### Community 263 - "suppliers/index.blade.php"
 Cohesion: 0.40
 Nodes (4): createAltaStockLink, purgeBelowFloor, queue, toggleActive
+
+### Community 269 - "FacebookVideoFeed.php"
+Cohesion: 0.29
+Nodes (4): {closure#1}(), FacebookVideoFeed, {closure#1}(), ProductMedia
+
+### Community 271 - "SalesCatalogQuery"
+Cohesion: 0.31
+Nodes (3): {closure#25}(), {closure#55}(), SalesCatalogQuery
 
 ### Community 298 - "products/variants.blade.php"
 Cohesion: 0.40
@@ -1184,6 +1209,30 @@ Nodes (4): add, decrement, increment, wishlist-heart
 ### Community 305 - "simple-paper.blade.php"
 Cohesion: 0.40
 Nodes (4): warranties.partials.approved-terms, warranties.partials.elite-dealer-paper, warranties.partials.official-terms, warranties.partials.zoommer-dealer-paper
+
+### Community 312 - "2026_09_28_150000_add_preorder_to_products_table.php"
+Cohesion: 0.29
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
+
+### Community 313 - "2026_11_11_170000_add_cash_receipt_and_order_payment_bank.php"
+Cohesion: 0.29
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
+
+### Community 315 - "2026_11_16_230000_create_warranty_tables.php"
+Cohesion: 0.29
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
+
+### Community 316 - "0001_01_01_000002_create_jobs_table.php"
+Cohesion: 0.33
+Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
+
+### Community 317 - "2026_09_24_100000_create_delivery_cities_table.php"
+Cohesion: 0.33
+Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
+
+### Community 318 - "rename"
+Cohesion: 0.53
+Nodes (4): merge(), rename(), tidyMap(), up()
 
 ### Community 319 - "admin.blade.php"
 Cohesion: 0.50
@@ -1214,24 +1263,24 @@ Cohesion: 0.67
 Nodes (3): extra, laravel, dont-discover
 
 ## Knowledge Gaps
-- **290 isolated node(s):** `admin.sales-chat.queue`, `admin.sales-chat.lead`, `admin.sales-chat.knowledge-example`, `admin.sales-chat.lead-status`, `admin.sales-chat.lead-status` (+285 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2039 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **357 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **294 isolated node(s):** `admin.sales-chat.queue`, `admin.sales-chat.lead`, `admin.sales-chat.knowledge-example`, `admin.sales-chat.lead-status`, `admin.sales-chat.lead-status` (+289 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2095 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **362 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Supplier` connect `Supplier` to `Attribute`, `JsonUploadTest`, `Product`, `SupplierStock`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `AltaDriver`, `Illuminate\Support\Facades\Http`, `AltaJsonAssetsTest`, `AllmarketDriver`, `ElitlightDriver`, `WarrantySupplierEditor`, `Illuminate\Console\Command`, `OrderDelivery`, `ProductOffer`, `WarrantyCertificate`, `Illuminate\Database\Migrations\Migration`, `Illuminate\Database\Seeder`, `AltaJson`, `AltaStockFeedTest`, `.config`, `AltaDriverTest`, `Json`, `MideaDriver`, `OrderDeliveryItem`, `.trim`, `PriceListLoader`, `AltaBrowserControllerTest`, `AltaStockFeedTest.php`, `Illuminate\Support\Collection`, `OrderPanel.php`, `User`, `EliteDriver`, `WarrantyCustomServiceRoutes`, `Illuminate\Support\Facades\DB`, `Illuminate\Database\Eloquent\Relations\HasMany`, `Illuminate\Validation\ValidationException`, `CheckEliteAccess`, `.response`, `Services.php`, `CitrusClient`, `Products/Index.php`, `Deliveries/Index.php`, `RuntimeException`, `WarrantySupplierProfiles`, `.amount`, `Category`, `ThermocenterClient`?**
-  _High betweenness centrality (0.099) - this node is a cross-community bridge._
+- **Why does `Supplier` connect `Supplier` to `JsonUploadTest`, `.defaultCode`, `SupplierStock`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `AltaDriver`, `ImportAll.php`, `Figure`, `AllmarketDriver`, `AltaJsonAssetsTest`, `ElitlightDriver`, `WarrantySupplierEditor`, `Illuminate\Console\Command`, `AppServiceProvider.php`, `Illuminate\Http\Client\Request`, `OrderDelivery`, `ProductOffer`, `WarrantyCertificate`, `RepairSupplierKeys.php`, `Illuminate\Database\Migrations\Migration`, `Illuminate\Database\Seeder`, `AltaJson`, `Illuminate\Support\Facades\Schema`, `AltaStockFeedTest`, `.config`, `ThermocenterDriver`, `AltaDriverTest`, `Json`, `WarrantyPdf`, `.make`, `Illuminate\Support\Facades\DB`, `.trim`, `PriceListLoader`, `AltaBrowserControllerTest`, `ProductImporter`, `Illuminate\Support\Collection`, `Product`, `EliteDriver`, `WarrantyCustomServiceRoutes`, `OrderPanel.php`, `Illuminate\Database\Eloquent\Relations\HasMany`, `ImageDownloader`, `.response`, `CitrusClient`, `Deliveries/Index.php`, `ImportProductJob`, `WarrantySupplierProfiles`, `Products/Index.php`, `MapSupplierCategories.php`, `.amount`, `Category`, `ImportQueueStatus.php`, `ZoommerDriver`?**
+  _High betweenness centrality (0.125) - this node is a cross-community bridge._
 - **What connects `admin.sales-chat.queue`, `admin.sales-chat.lead`, `admin.sales-chat.knowledge-example` to the rest of the system?**
-  _290 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _294 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Support/Catalog.php` be split into smaller, more focused modules?**
   _Cohesion score 0.02666666666666667 - nodes in this community are weakly interconnected._
-- **Why does `Product` connect `Product` to `Attribute`, `Support/Catalog.php`, `JsonUploadTest`, `SupplierStock`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `AltaDriver`, `Illuminate\Support\Facades\Http`, `AltaJsonAssetsTest`, `ProductSelector`, `Illuminate\Console\Command`, `SitemapController.php`, `ProductOffer`, `Catalog`, `Supplier`, `Services.php`, `SalesCatalog`, `PrimaryFeatureFormatter`, `TestCase`, `SalesCatalog.php`, `Social/Index.php`, `DescriptionMainCharacteristic`, `ProductFeed.php`, `CategoryMainCharacteristicRules`, `.events`, `Livewire\Component`, `Pages/Product.php`, `HasTranslations`, `OfferMoreFilters.php`, `GoogleFeed`, `CategoryImages.php`, `AltaStockFeedTest.php`, `Orders/Create.php`, `PaymentMethod`, `Illuminate\Support\Collection`, `FacebookFeed`, `ProductVariants`, `EliteDriver`, `MultiChannelPublisher`, `OrderCompletedNotice`, `ImageDeduper`, `Illuminate\Support\Facades\DB`, `Illuminate\Database\Eloquent\Relations\HasMany`, `Illuminate\Validation\ValidationException`, `AltaImageCacheTest`, `Products/Index.php`, `social-tests/TestCase.php`, `RuntimeException`, `Measure`, `Pages/Catalog.php`, `Cart`, `ProductSelector.php`, `FillFiltersFromNames.php`, `Variants.php`, `PrimaryFeature.php`, `Seo`, `Category`, `Language`, `Models/Product.php`, `Services/Cart.php`, `Form`, `ProductFeed`?**
-  _High betweenness centrality (0.053) - this node is a cross-community bridge._
-- **Should `Product` be split into smaller, more focused modules?**
-  _Cohesion score 0.04079065588499551 - nodes in this community are weakly interconnected._
-- **Why does `User` connect `User` to `JsonUploadTest`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `AltaDriver`, `Pixel`, `WarrantySupplierEditor`, `OrderDelivery`, `WarrantyCertificate`, `Supplier`, `WarrantyPolicy`, `AltaStockFeedTest`, `WarrantyDocumentStore`, `TestCase`, `ProcurementBoard`, `.events`, `Livewire\Component`, `AuthModal`, `HasTranslations`, `Index`, `ProcurementPostal.php`, `AltaBrowserControllerTest`, `AltaStockFeedTest.php`, `Orders/Create.php`, `WarrantyApproval.php`, `Phone`, `Index`, `DeliveryPanel`, `Index`, `Index`, `WarrantyCustomServiceRoutes`, `WarrantySms`, `Illuminate\Support\Facades\DB`, `web.php`, `Pixel.php`, `Services.php`, `Deliveries/Index.php`, `DeliveryAccountingExport`, `Symfony\Component\HttpFoundation\BinaryFileResponse`, `WarrantySupplierProfiles`, `DeliveryAccounting.php`, `JsonImportFileController`, `Users/Index.php`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+- **Why does `Product` connect `Product` to `Attribute`, `Support/Catalog.php`, `.defaultCode`, `SupplierStock`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `JsonUploadTest`, `AltaDriver`, `Bundle.php`, `AltaJsonAssetsTest`, `ProductSelector`, `FacebookVideoFeed.php`, `Illuminate\Console\Command`, `AppServiceProvider.php`, `SitemapController.php`, `Catalog`, `ProductOffer`, `Catalog`, `RepairSupplierKeys.php`, `Supplier`, `SalesCatalog`, `AltaJson`, `Illuminate\Support\Facades\Schema`, `PrimaryFeatureFormatter`, `SalesCatalog.php`, `TestCase`, `DescriptionMainCharacteristic`, `BuyBox`, `CategoryMainCharacteristicRules`, `SalesCatalogFilters.php`, `.make`, `.events`, `CallbackForm.php`, `HasTranslations`, `Illuminate\Support\Facades\DB`, `Pages/Product.php`, `GoogleFeed`, `.trim`, `CategoryImages.php`, `ProductImporter`, `Orders/Create.php`, `PaymentMethod`, `Illuminate\Support\Collection`, `Livewire\Attributes\Url`, `EliteDriver`, `MultiChannelPublisher`, `SocialPublication`, `WarrantyCustomServiceRoutes`, `ImageDeduper`, `SalesChatPresence.php`, `Illuminate\Database\Eloquent\Relations\HasMany`, `ImageDownloader`, `AltaImageCacheTest`, `SocialPost`, `Index`, `social-tests/TestCase.php`, `Measure`, `Livewire\Component`, `Products/Index.php`, `MapSupplierCategories.php`, `Pages/Catalog.php`, `SalesPromotions`, `PaymentTransaction`, `Variants`, `Order.php`, `Seo`, `Category.php`, `Category`, `Language`, `Index`, `Services.php`, `Form`, `ShowProductVariants.php`, `ProductFeed`?**
+  _High betweenness centrality (0.058) - this node is a cross-community bridge._
+- **Should `.defaultCode` be split into smaller, more focused modules?**
+  _Cohesion score 0.07342995169082125 - nodes in this community are weakly interconnected._
+- **Why does `WarrantyCertificate` connect `WarrantyCertificate` to `Illuminate\Database\Eloquent\Builder`, `OrderPanel.php`, `WarrantyDocumentStore`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `WarrantyPdf`, `.response`, `Illuminate\Support\Facades\DB`, `Show`, `SupplierItemIdentity.php`, `WarrantySupplierEditor`, `WarrantyZoommerDealerForm`, `Symfony\Component\HttpFoundation\BinaryFileResponse`, `WarrantyPolicy`, `OrderPanel`?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **Should `SupplierStock` be split into smaller, more focused modules?**
-  _Cohesion score 0.03958120531154239 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.030212708305107708 - nodes in this community are weakly interconnected._

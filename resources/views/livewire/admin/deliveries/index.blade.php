@@ -175,7 +175,7 @@
             </div>
         @endif
         <div class="db-tabs" role="group" aria-label="{{ __('delivery.title') }}">
-            @foreach($isStaff ? ['all', 'active', 'held', 'delivered', 'cancelled'] : ['all', 'active', 'delivered', 'cancelled'] as $tab)
+            @foreach(['all', 'active', 'held', 'delivered', 'cancelled'] as $tab)
                 <button type="button" class="db-tab {{ $tab === 'held' ? 'db-tab-held' : '' }} {{ $status === $tab ? 'is-selected' : '' }}" wire:click="setStatus('{{ $tab }}')" aria-pressed="{{ $status === $tab ? 'true' : 'false' }}">
                     {{ __('delivery.'.$tab) }}
                     <span>{{ (int) ($tab === 'all' ? $counts->sum() : ($counts[$tab] ?? 0)) }}</span>
@@ -193,7 +193,7 @@
             @endif
         </div>
 
-        @if($isStaff && $status === 'held' && !$allDates)
+        @if($status === 'held' && !$allDates)
             <p class="db-muted mt-2 mb-0">{{ __('delivery_suspension.held_date_help') }}</p>
         @endif
 
@@ -255,12 +255,17 @@
                         </div>
                         <div class="db-status-stack">
                             <span class="db-status db-status-{{ $visibleStatus }}">{{ $delivery->status === 'delivered' ? '✓' : ($delivery->status === 'cancelled' ? '×' : '·') }} {{ __('delivery.'.$visibleStatus) }}</span>
-                            @if($isPickedUp)<small class="db-muted">{{ __('delivery.picked_up_at') }}: {{ $delivery->picked_up_at->timezone('Asia/Tbilisi')->format('d.m H:i') }}</small>@endif
+                            @if($isPickedUp)
+                                @if($isHeld)<span class="db-status db-status-picked_up">✓ {{ __('delivery.picked_up') }}</span>@endif
+                                <small class="db-muted">{{ __('delivery.picked_up_at') }}: {{ $delivery->picked_up_at->timezone('Asia/Tbilisi')->format('d.m H:i') }}</small>
+                            @endif
                         </div>
                     </div>
                     @if($isHeld)
                         <div class="db-held-notice m-1 mb-0">
-                            @if($isManuallySuspended)
+                            @if(!$isStaff)
+                                {{ __('delivery_suspension.courier_card_help') }}
+                            @elseif($isManuallySuspended)
                                 <strong>{{ __('delivery_suspension.reason') }}</strong>
                                 <p class="db-held-reason">{{ $delivery->suspension_reason }}</p>
                                 <small class="db-muted d-block mt-1">{{ __('delivery_suspension.suspended_at') }}: {{ $delivery->suspended_at?->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }}</small>
@@ -409,12 +414,12 @@
                                 <button type="button" class="btn btn-sm btn-outline-warning" wire:click="openCorrection({{ $delivery->id }})">{{ __('delivery.correct_actions') }}</button>
                             @endif
                         </div>
-                        @if(!$isPreview && !$isHeld && $delivery->canPickUp())
-                            <button type="button" class="btn db-primary" wire:click="openPickedUp({{ $delivery->id }})">{{ __('delivery.mark_picked_up') }}</button>
-                        @elseif(!$isPreview && !$isHeld && $delivery->canDeliver() && $delivery->isPickedUp())
-                            <button type="button" class="btn btn-success" wire:click="openDelivered({{ $delivery->id }})">✓ {{ $delivery->requiresCashReceipt() ? __('delivery.cash_delivery') : __('delivery.mark_delivered') }}</button>
-                        @elseif(!$isPreview && $delivery->status === 'delivered' && $delivery->requiresCashReceipt())
-                            <button type="button" class="btn db-primary" wire:click="openCashReceipt({{ $delivery->id }})">{{ __('delivery.receive_cash') }}</button>
+                        @if(!$isHeld && $delivery->canPickUp())
+                            <button type="button" class="btn db-primary" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openPickedUp({{ $delivery->id }})" @endif>{{ __('delivery.mark_picked_up') }}</button>
+                        @elseif(!$isHeld && $delivery->canDeliver() && $delivery->isPickedUp())
+                            <button type="button" class="btn btn-success" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openDelivered({{ $delivery->id }})" @endif>✓ {{ $delivery->requiresCashReceipt() ? __('delivery.cash_delivery') : __('delivery.mark_delivered') }}</button>
+                        @elseif(!$isHeld && $delivery->status === 'delivered' && $delivery->requiresCashReceipt())
+                            <button type="button" class="btn db-primary" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openCashReceipt({{ $delivery->id }})" @endif>{{ __('delivery.receive_cash') }}</button>
                         @endif
                         @if($delivery->status === 'delivered' && $delivery->delivered_at)
                             <span class="db-muted">{{ __('delivery.delivered_at') }}: {{ $delivery->delivered_at->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }}</span>
@@ -541,6 +546,8 @@
                                             $event->type === 'delivery_resumed' && $event->from === 'suspended' => 'delivery_suspension.event_resumed',
                                             default => 'delivery.event_'.substr($event->type, strlen('delivery_')),
                                         };
+                                        $privateSuspensionNote = $event->type === 'delivery_suspended'
+                                            || ($event->type === 'delivery_resumed' && $event->from === 'suspended');
                                     @endphp
                                     <div class="db-history-item">
                                         <strong>{{ \Illuminate\Support\Facades\Lang::has($eventKey) ? __($eventKey) : __('delivery.event_changed') }}</strong>
@@ -551,7 +558,7 @@
                                             @endphp
                                             <div class="db-muted mt-1">{{ $eventValues[$event->from] ?? $event->from }} → {{ $eventValues[$event->to] ?? $event->to }}</div>
                                         @endif
-                                        @if($event->note)<p>{{ $event->note }}</p>@endif
+                                        @if($event->note && ($isStaff || !$privateSuspensionNote))<p>{{ $event->note }}</p>@endif
                                     </div>
                                 @empty
                                     <p class="db-muted mb-0">{{ __('delivery.history_empty') }}</p>

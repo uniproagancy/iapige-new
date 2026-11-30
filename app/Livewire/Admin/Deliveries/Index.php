@@ -29,6 +29,8 @@ class Index extends Component
 {
     private const HISTORY_BATCH_SIZE = 50;
 
+    private const DELIVERY_ACTION_MODALS = ['picked-up', 'delivered', 'cash-delivered', 'cash-received'];
+
     #[Url(as: 'q', except: '')]
     public string $search = '';
 
@@ -181,9 +183,8 @@ class Index extends Component
 
     public function setStatus(string $status): void
     {
-        $user = $this->actor();
+        $this->actor();
         abort_unless(in_array($status, ['active', 'held', 'delivered', 'cancelled', 'all'], true), 422);
-        abort_if($status === 'held' && (! $user->isStaff() || $this->courierPreview), 403);
         $this->status = $status;
         $this->reset('historyLimit');
     }
@@ -419,7 +420,7 @@ class Index extends Component
         $this->actor();
         abort_if($this->courierPreview, 403);
         $delivery = $this->findDelivery($id);
-        abort_unless($delivery->canPickUp(), 422);
+        abort_unless(! $delivery->isHeld() && $delivery->canPickUp(), 422);
         $this->open('picked-up', $delivery);
     }
 
@@ -465,7 +466,7 @@ class Index extends Component
         $user = $this->actor();
         abort_if($this->courierPreview, 403);
         $delivery = $this->findDelivery($id);
-        abort_unless($delivery->canDeliver() && $delivery->isPickedUp(), 422);
+        abort_unless(! $delivery->isHeld() && $delivery->canDeliver() && $delivery->isPickedUp(), 422);
         if ($delivery->requiresCashReceipt()) {
             $amount = $this->manager()->cashAmountCents($id, $user);
             $this->open('cash-delivered', $delivery);
@@ -481,6 +482,12 @@ class Index extends Component
         abort_if($this->courierPreview, 403);
         abort_unless($this->activeId && in_array($this->modal, ['postpone', 'comment', 'cancel', 'suspend', 'resume', 'picked-up', 'delivered', 'cash-delivered', 'cash-received'], true), 422);
         $delivery = $this->findDelivery($this->activeId);
+        // A staff member may have suspended this order after the courier opened the confirmation.
+        if ($delivery->isHeld() && in_array($this->modal, self::DELIVERY_ACTION_MODALS, true)) {
+            $this->closeModal();
+            $this->dispatch('toast', message: __('delivery_suspension.courier_card_help'));
+            return;
+        }
         abort_if($this->modal === 'cash-received' && $delivery->status !== OrderDelivery::DELIVERED, 422);
         if (in_array($this->modal, ['delivered', 'cash-delivered'], true) && ! $delivery->isPickedUp()) {
             throw ValidationException::withMessages(['delivery' => __('delivery.errors.pickup_required')]);
@@ -575,8 +582,7 @@ class Index extends Component
         $user = $this->actor();
         $isStaff = $user->isStaff() && ! $this->courierPreview;
         $isOwner = $user->isAdmin() && ! $this->courierPreview;
-        if (! in_array($this->status, ['active', 'held', 'delivered', 'cancelled', 'all'], true)
-            || ($this->status === 'held' && ! $isStaff)) {
+        if (! in_array($this->status, ['active', 'held', 'delivered', 'cancelled', 'all'], true)) {
             $this->status = 'all';
         }
         if (! $this->validDate($this->date)) {
@@ -639,6 +645,11 @@ class Index extends Component
         if ($this->activeId) {
             try {
                 $selected = $this->findDelivery($this->activeId);
+                // Polling can discover a new hold while the confirmation modal is open.
+                if ($selected->isHeld() && in_array($this->modal, self::DELIVERY_ACTION_MODALS, true)) {
+                    $this->closeModal();
+                    $selected = null;
+                }
             } catch (ModelNotFoundException) {
                 $this->closeModal();
             }

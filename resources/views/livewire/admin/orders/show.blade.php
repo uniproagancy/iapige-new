@@ -389,6 +389,32 @@
                 </div>
 
                 <div class="card-body">
+                    @if ($cash)
+                        @if ($cash['needed'])
+                            <div class="alert alert-warning p-1 mb-1">
+                                {{ __('admin.cash_approval_needed', ['limit' => money($cash['limit'])]) }}
+                                @can('owner')
+                                    <button type="button" class="btn btn-warning btn-sm w-100 mt-50"
+                                            wire:click="approveCash"
+                                            wire:confirm="{{ __('admin.cash_approval_confirm', ['amount' => money($order->total)]) }}"
+                                            wire:loading.attr="disabled" wire:target="approveCash">
+                                        {{ __('admin.cash_approval_approve') }}
+                                    </button>
+                                @else
+                                    <small class="d-block mt-25">{{ __('admin.cash_approval_wait') }}</small>
+                                @endcan
+                            </div>
+                        @elseif ($cash['at'])
+                            <div class="alert alert-success p-1 mb-1">
+                                {{ __('admin.cash_approval_by', [
+                                    'name' => $cash['by'] ?? '—',
+                                    'at' => $cash['at']->format('d.m.Y H:i'),
+                                    'amount' => money($cash['amount']),
+                                ]) }}
+                            </div>
+                        @endif
+                    @endif
+
                     <select class="form-select mb-1" wire:model.live="status"
                             @disabled($order->status === \App\Models\Order::CANCELLED)>
                         @foreach ($statuses as $value => $label)
@@ -398,6 +424,7 @@
                     @error('status') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
                     @error('paymentBank') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
                     @error('transferPayment') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
+                    @error('cashApproval') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
 
                     <button type="button" class="btn btn-primary w-100"
                             wire:click="changeStatus" wire:loading.attr="disabled" wire:target="changeStatus,restoreOrder"

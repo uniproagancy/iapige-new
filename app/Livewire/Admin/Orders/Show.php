@@ -11,6 +11,7 @@ use App\Models\PaymentTransaction;
 use App\Models\QuickPaymentStart;
 use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Facebook\Pixel;
+use App\Services\Orders\CashApproval;
 use App\Services\Orders\OrderRestorer;
 use App\Services\Payments\PaymentCheck;
 use App\Services\Payments\PaymentManager;
@@ -90,6 +91,7 @@ class Show extends Component
                 ->mapWithKeys(fn (PaymentMethod $m) => [$m->code => $m->fitsTotal($total)])
                 ->all(),
             'found' => $this->found(),
+            'cash' => $this->cashApproval(),
         ])->layout('layouts.admin', [
             'title' => __('admin.order').' #'.$this->order->number,
         ]);
@@ -156,6 +158,7 @@ class Show extends Component
                 }
                 $order->payment_bank = $this->paymentBank;
             }
+            app(CashApproval::class)->guard($order, $this->status, auth()->user());
             $order->status = $this->status;
             $order->save();
             $this->auditPaymentBankChange($order, $beforeBank);
@@ -183,6 +186,47 @@ class Show extends Component
         $this->order->refresh()->load(['items.product.images', 'events.user']);
 
         $this->dispatch('toast', message: __('admin.saved'));
+    }
+
+    /* The owner's yes to a large order paid to the courier. */
+    public function approveCash(CashApproval $approval): void
+    {
+        Gate::authorize('owner');
+
+        $given = DB::transaction(function () use ($approval) {
+            $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
+            if (! $approval->needed($order)) {
+                return false;
+            }
+            $approval->approve($order, auth()->user());
+
+            return true;
+        });
+
+        $this->order->refresh()->load(['items.product.images', 'events.user']);
+        $this->resetErrorBag('cashApproval');
+
+        if ($given) {
+            $this->dispatch('toast', message: __('admin.cash_approval_done'));
+        }
+    }
+
+    /** @return array<string, mixed>|null */
+    protected function cashApproval(): ?array
+    {
+        $approval = app(CashApproval::class);
+
+        if (! $approval->applies($this->order) && $this->order->cash_approved_at === null) {
+            return null;
+        }
+
+        return [
+            'needed' => $approval->needed($this->order),
+            'limit' => $approval->limit(),
+            'by' => $this->order->cash_approved_at ? $this->order->cashApprover?->name : null,
+            'at' => $this->order->cash_approved_at,
+            'amount' => $this->order->cash_approved_total,
+        ];
     }
 
     public function restoreOrder(): void

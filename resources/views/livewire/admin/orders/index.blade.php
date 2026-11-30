@@ -47,6 +47,7 @@
     </style>
     @error('paymentBank') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
     @error('transferPayment') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
+    @error('cashApproval') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
     @if (app(\App\Services\SalesChat\SalesChatSettings::class)->enabled())
         <div class="d-flex flex-wrap gap-1 mb-2">
             <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.sales-chat.index') }}">
@@ -91,6 +92,19 @@
             {{ __('delivery.held') }}
             <span class="badge bg-white text-dark ms-50">{{ $counts['held'] ?? 0 }}</span>
         </button>
+
+        {{-- large cash-on-delivery orders the owner has not said yes to --}}
+        @if ($approvalCount || $status === 'approval')
+            <button type="button"
+                    @class(['btn btn-sm',
+                        'btn-warning' => $status === 'approval',
+                        'btn-outline-warning' => $status !== 'approval'])
+                    wire:click="$set('status', '{{ $status === 'approval' ? '' : 'approval' }}')"
+                    aria-pressed="{{ $status === 'approval' ? 'true' : 'false' }}">
+                {{ __('admin.cash_approval_chip') }}
+                <span class="badge bg-white text-dark ms-50">{{ $approvalCount }}</span>
+            </button>
+        @endif
 
         {{-- what is finished, each on its own chip and out of the day's list --}}
         @if ($done)
@@ -288,7 +302,12 @@
                                 @endif
                             </td>
 
-                            <td class="text-end fw-bolder text-nowrap">{{ money($order->total) }}</td>
+                            <td class="text-end fw-bolder text-nowrap">
+                                {{ money($order->total) }}
+                                @if (isset($approvalIds[$order->id]))
+                                    <span class="badge rounded-pill badge-light-warning d-block mt-25">{{ __('admin.cash_approval_chip') }}</span>
+                                @endif
+                            </td>
 
                             <td class="text-center">
                                 @if ($order->is_paid)

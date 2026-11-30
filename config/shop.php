@@ -14,6 +14,10 @@ return [
        Settings, several addresses separated by commas. Empty sends nothing. */
     'completed_emails' => env('SHOP_COMPLETED_EMAILS', ''),
 
+    /* A courier order paid in cash above this waits for the owner before it
+       can be completed. 0 turns the check off. */
+    'cash_approval_limit' => (float) env('SHOP_CASH_APPROVAL_LIMIT', 0),
+
     /* How long the shop keeps asking a provider about an unsettled payment.
        An instalment can sit with a branch or a video review for days, so two
        days was short enough to leave real orders unpaid. */

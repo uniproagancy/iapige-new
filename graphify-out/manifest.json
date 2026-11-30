@@ -306,8 +306,8 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/Admin/SalesChatSetupController.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9013531,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7487853,
     "ast_hash": "12c0d87f027aa2972e3b32c447ca7582",
     "semantic_hash": ""
   },
@@ -408,32 +408,32 @@
     "semantic_hash": ""
   },
   "app/Http/Controllers/SalesChatController.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9013731,
-    "ast_hash": "7e2301a1b5543f1115725757cdd75d55",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.748811,
+    "ast_hash": "d249f43184e956b606109dfb6dce99e6",
     "semantic_hash": ""
   },
   "app/Http/Controllers/SalesChatPresenceController.php": {
-    "mtime": 1795628470.0,
-    "seen": 1795705281.901374,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7488124,
     "ast_hash": "2bc03b285ffd6c8f9721314c4a3cc9d3",
     "semantic_hash": ""
   },
   "app/Http/Controllers/SalesChat/KnowledgeController.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901375,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7488139,
     "ast_hash": "ee7e1e8b077e71116e645ca41ab8bcab",
     "semantic_hash": ""
   },
   "app/Http/Controllers/SalesChat/PresenceController.php": {
-    "mtime": 1795628364.0,
-    "seen": 1795705281.9013762,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7488153,
     "ast_hash": "5e5da4396d9c14177652f885aecab80a",
     "semantic_hash": ""
   },
   "app/Http/Controllers/SalesChat/StaffController.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9013772,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.748817,
     "ast_hash": "e3e1f364c31135271481538f0b08ad4d",
     "semantic_hash": ""
   },
@@ -594,9 +594,9 @@
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Deliveries/Index.php": {
-    "mtime": 1795464000.0,
-    "seen": 1795705281.9014094,
-    "ast_hash": "d2d3d05ab836c7ba48b283e8c86025de",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7488556,
+    "ast_hash": "cbe172523f21ff5ef8b59b8834e4be0a",
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Import/Json.php": {
@@ -636,9 +636,9 @@
     "semantic_hash": ""
   },
   "app/Livewire/Admin/OperatorSales/Index.php": {
-    "mtime": 1794395918.0,
-    "seen": 1795705281.9014168,
-    "ast_hash": "a90fad6ba66cfb2b036ef50c1eada416",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7488647,
+    "ast_hash": "426d27dda4e5b0c2ed497fd6fa33ad12",
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Orders/Concerns/EditsOrder.php": {
@@ -654,15 +654,15 @@
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Orders/Index.php": {
-    "mtime": 1794505326.0,
-    "seen": 1795705281.9014199,
-    "ast_hash": "58cfee2a09fd24802c468e3001c6c842",
+    "mtime": 1796039554.1153054,
+    "seen": 1796039694.7488692,
+    "ast_hash": "511f303b1c5d07034737ca374e0bbce9",
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Orders/Show.php": {
-    "mtime": 1795377600.0,
-    "seen": 1795705281.9014208,
-    "ast_hash": "6693a34b6ca2026ef97001569e80bc23",
+    "mtime": 1796039554.149091,
+    "seen": 1796039694.7488701,
+    "ast_hash": "f2484d18f8f7d39f8d875980ac389069",
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Procurement/Index.php": {
@@ -696,9 +696,9 @@
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Settings/Index.php": {
-    "mtime": 1795615529.2789106,
-    "seen": 1795705281.9014273,
-    "ast_hash": "edc2e85a7a7d7ec28c81d99a1a2e44ec",
+    "mtime": 1796039528.2634287,
+    "seen": 1796039694.7488782,
+    "ast_hash": "8c41c2fdf590140219c6599cd3ca22f2",
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Slides/Index.php": {
@@ -990,15 +990,15 @@
     "semantic_hash": ""
   },
   "app/Models/Order.php": {
-    "mtime": 1795615528.8953497,
-    "seen": 1795705281.9014778,
-    "ast_hash": "94c7b33c6180689711fd79e5e78b739e",
+    "mtime": 1796039528.2614107,
+    "seen": 1796039694.7489471,
+    "ast_hash": "e44797a290f020d1e8c07c253dd853a5",
     "semantic_hash": ""
   },
   "app/Models/OrderDelivery.php": {
-    "mtime": 1794505430.0,
-    "seen": 1795705281.9014792,
-    "ast_hash": "36a9d35e63e4fc1fe458716cc132e942",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7489483,
+    "ast_hash": "61fe6e7dcff737cb2256bea07c37740f",
     "semantic_hash": ""
   },
   "app/Models/OrderDeliveryItem.php": {
@@ -1134,21 +1134,21 @@
     "semantic_hash": ""
   },
   "app/Models/SalesChatConversation.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9015048,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7489808,
     "ast_hash": "ebfe7a7901c462f2d24d250053c98c58",
     "semantic_hash": ""
   },
   "app/Models/SalesChatMessage.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9015057,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.748982,
     "ast_hash": "ce36ccd9da04555bb3479ef9d8e85a32",
     "semantic_hash": ""
   },
   "app/Models/Setting.php": {
-    "mtime": 1795615529.0322275,
-    "seen": 1795705281.9015067,
-    "ast_hash": "0738a35d82d583ff60d241c2cd41f0d3",
+    "mtime": 1796039528.2624252,
+    "seen": 1796039694.7489834,
+    "ast_hash": "dadec5c03032024fe6da758a3ce6b753",
     "semantic_hash": ""
   },
   "app/Models/Slide.php": {
@@ -1254,15 +1254,15 @@
     "semantic_hash": ""
   },
   "app/Services/Accounting/DeliveryAccounting.php": {
-    "mtime": 1794508058.0,
-    "seen": 1795705281.9015257,
-    "ast_hash": "edf5db15a6305a430fb62ef5a4a45077",
+    "mtime": 1796022872.0,
+    "seen": 1796039694.7490091,
+    "ast_hash": "c650f05e7e078f9144d892da96612e37",
     "semantic_hash": ""
   },
   "app/Services/Accounting/DeliveryAccountingExport.php": {
-    "mtime": 1794509692.0,
-    "seen": 1795705281.9015267,
-    "ast_hash": "cf785f6856389a9def5712bb3f3f699f",
+    "mtime": 1796022872.0,
+    "seen": 1796039694.7490108,
+    "ast_hash": "8bcb125dcb5d60976ec201ef885f68d7",
     "semantic_hash": ""
   },
   "app/Services/Cart.php": {
@@ -1278,9 +1278,9 @@
     "semantic_hash": ""
   },
   "app/Services/Delivery/OrderDeliveryManager.php": {
-    "mtime": 1794504540.0,
-    "seen": 1795705281.9015296,
-    "ast_hash": "770cbf2217bd642e3d6718c6b66a5cd0",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7490146,
+    "ast_hash": "47e8d2a8630d474cde9eda874d1994d8",
     "semantic_hash": ""
   },
   "app/Services/Delivery/SupplierItemCodes.php": {
@@ -1758,9 +1758,9 @@
     "semantic_hash": ""
   },
   "app/Services/Orders/OperatorSalesReport.php": {
-    "mtime": 1794394770.0,
-    "seen": 1795705281.9016123,
-    "ast_hash": "2e1dd02281cf9a4b9368b18c184dd909",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491245,
+    "ast_hash": "a4e68a66d1005f99d251deaf82cf5ce7",
     "semantic_hash": ""
   },
   "app/Services/Orders/OrderLines.php": {
@@ -1854,62 +1854,62 @@
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesAssistant.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901629,
-    "ast_hash": "683d67b99eaa03f51344b14eb5a41c70",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491467,
+    "ast_hash": "9d97e682525082f547a3f02b3eb5e804",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesCatalog.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.90163,
-    "ast_hash": "ff4baecd4dd62b7dcde902b38eff1988",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491484,
+    "ast_hash": "9a08a4e1f1b25531126aede8f6926e3f",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesCatalogFilters.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9016309,
-    "ast_hash": "1e795013f411e6d1d1a41eef287892ae",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491498,
+    "ast_hash": "044331c1233f93a72b179ad9fc032dbb",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesCatalogQuery.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901632,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491508,
     "ast_hash": "341af73c4566157c7c55908a0583a4ff",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesChatContact.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901633,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749152,
     "ast_hash": "b08c2da48ef6313a7dd6aad7094dd9ae",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesChatKnowledge.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901634,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491534,
     "ast_hash": "6978b2ed7da5936029b51dde43bd43f5",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesChatPresence.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9016352,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491543,
     "ast_hash": "6ae1a71ee8ce8c9360e426e8f5f6cc29",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesChatSettings.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9016361,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491555,
     "ast_hash": "2eff93ec3f3ddacdc39a247e7fbb1ba9",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesChatVisitorHistory.php": {
-    "mtime": 1795628398.0,
-    "seen": 1795705281.901637,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491567,
     "ast_hash": "b0aae3eeee54921bb08cd57e91aa8b1d",
     "semantic_hash": ""
   },
   "app/Services/SalesChat/SalesPaymentTerms.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901638,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491593,
     "ast_hash": "de8f26dd7d96bf6b792ac8eedbdc23c7",
     "semantic_hash": ""
   },
@@ -2382,8 +2382,8 @@
     "semantic_hash": ""
   },
   "config/sales-chat.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901721,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749273,
     "ast_hash": "6c8b46c5226a3c4041b549b5e0a9bcac",
     "semantic_hash": ""
   },
@@ -2400,9 +2400,9 @@
     "semantic_hash": ""
   },
   "config/shop.php": {
-    "mtime": 1795615529.1437876,
-    "seen": 1795705281.901724,
-    "ast_hash": "e7bc9df8175d37964103e72cb4d9562f",
+    "mtime": 1796039528.2624252,
+    "seen": 1796039694.749277,
+    "ast_hash": "01aa841f4fe3133bef94b20eef90d323",
     "semantic_hash": ""
   },
   "config/smsoffice.php": {
@@ -2976,38 +2976,38 @@
     "semantic_hash": ""
   },
   "database/migrations/2026_11_24_193000_create_sales_chat_tables.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9018323,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494102,
     "ast_hash": "6ce86468685125ad85c1b45f09067425",
     "semantic_hash": ""
   },
   "database/migrations/2026_11_24_194000_create_sales_chat_reads_table.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9018335,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494116,
     "ast_hash": "b3d899f5bd3f69ac1da0f4a9f8e954ae",
     "semantic_hash": ""
   },
   "database/migrations/2026_11_24_195500_create_sales_chat_settings_table.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9018345,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749413,
     "ast_hash": "b8dd55a277ff359215d0c505eeb16b0d",
     "semantic_hash": ""
   },
   "database/migrations/2026_11_24_200000_create_sales_chat_visitors_table.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9018354,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494144,
     "ast_hash": "d11608f79fdb4637ef35fcf2dfc951cd",
     "semantic_hash": ""
   },
   "database/migrations/2026_11_24_213000_link_sales_chat_messages_to_callbacks.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9018364,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494156,
     "ast_hash": "bd63ccf6f4295a0c644a7952de4ee2b5",
     "semantic_hash": ""
   },
   "database/migrations/2026_11_25_214000_create_sales_chat_visitor_history_tables.php": {
-    "mtime": 1795628330.0,
-    "seen": 1795705281.9018376,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494166,
     "ast_hash": "aae1c1aaef9ca02ca45db9e2442d11dc",
     "semantic_hash": ""
   },
@@ -3192,15 +3192,15 @@
     "semantic_hash": ""
   },
   "lang/en/accounting.php": {
-    "mtime": 1794509396.0,
-    "seen": 1795705281.9018705,
-    "ast_hash": "8f6db8a41c976e3a6b52aeb29bc9a696",
+    "mtime": 1796022872.0,
+    "seen": 1796039694.7494617,
+    "ast_hash": "c5c61a88c719c92693a0a6302be0e3bc",
     "semantic_hash": ""
   },
   "lang/en/admin.php": {
-    "mtime": 1795705195.4580073,
-    "seen": 1795705281.9018717,
-    "ast_hash": "b99f09dfd594125ef4bf4e75a63a5264",
+    "mtime": 1796039615.9405107,
+    "seen": 1796039694.7494628,
+    "ast_hash": "1ac3921043f3694fa135c2454c6b7de6",
     "semantic_hash": ""
   },
   "lang/en/auth.php": {
@@ -3312,9 +3312,9 @@
     "semantic_hash": ""
   },
   "lang/en/operator_sales.php": {
-    "mtime": 1794394808.0,
-    "seen": 1795705281.9018934,
-    "ast_hash": "0827a956309c1d565627fb20f31de680",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494903,
+    "ast_hash": "2e014c9de6abc3aa63f57d98c2e83d3e",
     "semantic_hash": ""
   },
   "lang/en/order.php": {
@@ -3390,45 +3390,45 @@
     "semantic_hash": ""
   },
   "lang/en/sales_chat.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019146,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495089,
     "ast_hash": "1ddfaae0c7690f14e78350000d8e9fbb",
     "semantic_hash": ""
   },
   "lang/en/sales_chat_admin.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019167,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495098,
     "ast_hash": "c97fb439d21210d550d2a1d70e744fb4",
     "semantic_hash": ""
   },
   "lang/en/sales_chat_invite.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019186,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495115,
     "ast_hash": "09e234c14dac309f80411b0bdb237153",
     "semantic_hash": ""
   },
   "lang/en/sales_chat_knowledge.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.90192,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495127,
     "ast_hash": "10f8bf5add67fe8d60158af13c9b493d",
     "semantic_hash": ""
   },
   "lang/en/sales_chat_presence.php": {
-    "mtime": 1795628390.0,
-    "seen": 1795705281.9019208,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749514,
     "ast_hash": "98ae314add1895c1e24fed0cf6816a54",
     "semantic_hash": ""
   },
   "lang/en/sales_chat_setup.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019217,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749515,
     "ast_hash": "c2dc3e724dc011861455fe6fe194e919",
     "semantic_hash": ""
   },
   "lang/en/sales_chat_terms.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019227,
-    "ast_hash": "f70eb31adc05ac56246563cc7ffdd350",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495162,
+    "ast_hash": "1e2d57b5672e2ccd3b318086b4fa5df0",
     "semantic_hash": ""
   },
   "lang/en/sms.php": {
@@ -3474,15 +3474,15 @@
     "semantic_hash": ""
   },
   "lang/ka/accounting.php": {
-    "mtime": 1794509396.0,
-    "seen": 1795705281.9019308,
-    "ast_hash": "860885ce23ab8d6f44e957615511f305",
+    "mtime": 1796022872.0,
+    "seen": 1796039694.7495277,
+    "ast_hash": "3a6b62ca767fb4fdb67e26a26c135a30",
     "semantic_hash": ""
   },
   "lang/ka/admin.php": {
-    "mtime": 1795705195.4570012,
-    "seen": 1795705281.9019318,
-    "ast_hash": "230b6154aee8b1cadb08463f77156e3f",
+    "mtime": 1796039615.9405107,
+    "seen": 1796039694.7495291,
+    "ast_hash": "34b28f4e470a355afb7f88870bbb401c",
     "semantic_hash": ""
   },
   "lang/ka/auth.php": {
@@ -3594,9 +3594,9 @@
     "semantic_hash": ""
   },
   "lang/ka/operator_sales.php": {
-    "mtime": 1794394808.0,
-    "seen": 1795705281.9019637,
-    "ast_hash": "46c04230d12318982fca04b167a87908",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495575,
+    "ast_hash": "c1659817c43d058813c8a908bad17ed4",
     "semantic_hash": ""
   },
   "lang/ka/order.php": {
@@ -3672,45 +3672,45 @@
     "semantic_hash": ""
   },
   "lang/ka/sales_chat.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.901977,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749575,
     "ast_hash": "b8409fe1253dc186668e6acae1edcf8e",
     "semantic_hash": ""
   },
   "lang/ka/sales_chat_admin.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019787,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749577,
     "ast_hash": "034d1d7ed02110e8f9802cacb2d55010",
     "semantic_hash": ""
   },
   "lang/ka/sales_chat_invite.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019797,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495787,
     "ast_hash": "43379d61f8e3fd838d457aec9c2856be",
     "semantic_hash": ""
   },
   "lang/ka/sales_chat_knowledge.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019804,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495801,
     "ast_hash": "abe648b6d0f83a2ea400544648b9796f",
     "semantic_hash": ""
   },
   "lang/ka/sales_chat_presence.php": {
-    "mtime": 1795628334.0,
-    "seen": 1795705281.9019814,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495813,
     "ast_hash": "51af5ff80bae4a4f2542a38721647d29",
     "semantic_hash": ""
   },
   "lang/ka/sales_chat_setup.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019825,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495825,
     "ast_hash": "6993c66cb619401ffdab15fa335397d2",
     "semantic_hash": ""
   },
   "lang/ka/sales_chat_terms.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9019837,
-    "ast_hash": "d34c987a19208005c26d186f5c717d4e",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495837,
+    "ast_hash": "2cce16d94bde8c3c9db2da6b4906ec84",
     "semantic_hash": ""
   },
   "lang/ka/sms.php": {
@@ -3798,14 +3798,14 @@
     "semantic_hash": ""
   },
   "public/sales-chat-invite-20261124.js": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.902008,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496052,
     "ast_hash": "102f4dae743faa11fcca69f031255b8a",
     "semantic_hash": ""
   },
   "public/sales-chat-presence-20261124.js": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020095,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496066,
     "ast_hash": "d5fd26f23659d524c4657b0a6d43ab6f",
     "semantic_hash": ""
   },
@@ -3816,8 +3816,8 @@
     "semantic_hash": ""
   },
   "public/sales-chat-widget-20261125-catalog.js": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020116,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496095,
     "ast_hash": "cc1c58fcfd0d0b96ee58e919c2bd4334",
     "semantic_hash": ""
   },
@@ -3888,56 +3888,56 @@
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/inbox.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020262,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496316,
     "ast_hash": "816f4da97777c23808cfe95c7c641bd2",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/knowledge-example.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020283,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496333,
     "ast_hash": "1455f243f220122af336cf53d48c4d69",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/knowledge.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020302,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496345,
     "ast_hash": "5918c7fd46c8a14a49bddb725f120b9c",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/lead-status.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020324,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496357,
     "ast_hash": "f8466d025e3bb699f44c583ad4525711",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/lead.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.902035,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749637,
     "ast_hash": "428ae0a6bbda76d9574ae44951d6b546",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/nav.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020371,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496383,
     "ast_hash": "38b3cf5220ac3ed42f770ed55fc41029",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/presence.blade.php": {
-    "mtime": 1795628334.0,
-    "seen": 1795705281.9020398,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496397,
     "ast_hash": "273670b7394da77af1dcf976aa3b8b2f",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/queue.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.902042,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496412,
     "ast_hash": "c1676fcc48cddd48a71e9934d525d6df",
     "semantic_hash": ""
   },
   "resources/views/admin/sales-chat/setup.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9020433,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496428,
     "ast_hash": "ed065e6cf44b8d5beb5878f4de51a1d8",
     "semantic_hash": ""
   },
@@ -4284,9 +4284,9 @@
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/deliveries/index.blade.php": {
-    "mtime": 1795464000.0,
-    "seen": 1795705281.9021308,
-    "ast_hash": "7a1802d5b915833f23142ea1711f4c27",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7497284,
+    "ast_hash": "825b3f0e5df8f79bfb3623ca49721780",
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/import/json.blade.php": {
@@ -4326,9 +4326,9 @@
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/operator-sales/index.blade.php": {
-    "mtime": 1794396510.0,
-    "seen": 1795705281.902139,
-    "ast_hash": "64dcca91b6022862aaf85074ad04d1f1",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7497385,
+    "ast_hash": "e972f732bf4a06ab3ddc837cbbddf2ce",
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/orders/create.blade.php": {
@@ -4338,15 +4338,15 @@
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/orders/index.blade.php": {
-    "mtime": 1795681166.9666746,
-    "seen": 1795705281.902141,
-    "ast_hash": "e560eed41d374f2076f2ecc79b394250",
+    "mtime": 1796039615.9271364,
+    "seen": 1796039694.7497413,
+    "ast_hash": "ecde03cf38f5e38b369518310ef27961",
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/orders/show.blade.php": {
-    "mtime": 1795518754.188139,
-    "seen": 1795705281.9021423,
-    "ast_hash": "41752f58706ac1b36a1ed1b26d2d3283",
+    "mtime": 1796039615.9384983,
+    "seen": 1796039694.7497425,
+    "ast_hash": "604269c39c1ac771b827dddf28ceb8fe",
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/procurement/index.blade.php": {
@@ -4386,9 +4386,9 @@
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/settings/index.blade.php": {
-    "mtime": 1795615529.410894,
-    "seen": 1795705281.9021494,
-    "ast_hash": "5d1c20305eb2e6e82a4a1e2d44680b40",
+    "mtime": 1796039528.2634287,
+    "seen": 1796039694.7497528,
+    "ast_hash": "b4a6641655b8e182919b7af2066a294d",
     "semantic_hash": ""
   },
   "resources/views/livewire/admin/slides/index.blade.php": {
@@ -4632,9 +4632,9 @@
     "semantic_hash": ""
   },
   "resources/views/sales-chat/widget.blade.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9021957,
-    "ast_hash": "3c7f8b77750c6681b209ad3969088883",
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7498133,
+    "ast_hash": "cb13c99f5694292e985d45d570a60c49",
     "semantic_hash": ""
   },
   "resources/views/warranties/partials/approved-terms.blade.php": {
@@ -4758,14 +4758,14 @@
     "semantic_hash": ""
   },
   "routes/sales-chat-staff.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9022186,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749845,
     "ast_hash": "1810a6b4f918327f9207ac2f41ea023d",
     "semantic_hash": ""
   },
   "routes/sales-chat.php": {
-    "mtime": 1795628490.0,
-    "seen": 1795705281.9022195,
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7498465,
     "ast_hash": "54fed305ee884be2c7ae1c6e38438398",
     "semantic_hash": ""
   },
@@ -6237,6 +6237,90 @@
     "mtime": 1793093784.0,
     "seen": 1795705281.9024787,
     "ast_hash": "d04472f134f607cd476f3ff4b47bf74c",
+    "semantic_hash": ""
+  },
+  "app/Services/Accounting/CourierCashReport.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7490075,
+    "ast_hash": "a33c811817700fea913e31fca0834301",
+    "semantic_hash": ""
+  },
+  "app/Services/Orders/CashApproval.php": {
+    "mtime": 1796039517.1347542,
+    "seen": 1796039694.7491233,
+    "ast_hash": "faecd29f298f3fadfde924898ef6c252",
+    "semantic_hash": ""
+  },
+  "app/Services/SalesChat/SalesFeatureEvidence.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749158,
+    "ast_hash": "8818fcb2a35554a9ba88547c6879d404",
+    "semantic_hash": ""
+  },
+  "app/Services/SalesChat/SalesPromotions.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7491608,
+    "ast_hash": "865228394a95a8bb7fb2a89987cfe4aa",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_11_27_010000_add_manual_suspension_to_order_deliveries.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749418,
+    "ast_hash": "3663933d304281ce251f59b0daec87ad",
+    "semantic_hash": ""
+  },
+  "database/migrations/2026_11_30_120000_add_cash_approval_to_orders_table.php": {
+    "mtime": 1796039517.0669165,
+    "seen": 1796039694.749419,
+    "ast_hash": "19cd08c82f22dd7ffe6c82c19d59ec8a",
+    "semantic_hash": ""
+  },
+  "lang/en/courier_cash_filter.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494743,
+    "ast_hash": "516c75de5aeeb8fc1330ce53ef2e3136",
+    "semantic_hash": ""
+  },
+  "lang/en/delivery_suspension.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7494771,
+    "ast_hash": "7abe868e7754955c46fcb43a7d992926",
+    "semantic_hash": ""
+  },
+  "lang/ka/courier_cash_filter.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495406,
+    "ast_hash": "22d31bb9e509962b60d0938912c71edd",
+    "semantic_hash": ""
+  },
+  "lang/ka/delivery_suspension.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7495434,
+    "ast_hash": "2b11f6925fdfe006beb3beca7ed281b8",
+    "semantic_hash": ""
+  },
+  "public/sales-chat-widget-20261126-products.js": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496104,
+    "ast_hash": "6bfdc442732f84eaa5af2abe8d10480b",
+    "semantic_hash": ""
+  },
+  "public/sales-chat-widget-20261126-promotions.js": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7496119,
+    "ast_hash": "1872d55955c194703c22ca22cb3761f2",
+    "semantic_hash": ""
+  },
+  "public/sales-chat-widget-20261127-catalog.js": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.749613,
+    "ast_hash": "6bfdc442732f84eaa5af2abe8d10480b",
+    "semantic_hash": ""
+  },
+  "routes/courier-cash-report.php": {
+    "mtime": 1796022930.0,
+    "seen": 1796039694.7498422,
+    "ast_hash": "ffa57634a22448eed68b38babc82d73c",
     "semantic_hash": ""
   },
   "package-lock.json": {

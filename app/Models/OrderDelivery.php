@@ -101,7 +101,8 @@ class OrderDelivery extends Model
     {
         return $query->where(function (Builder $delivery) {
             $delivery->whereIn('status', [self::DELIVERED, self::CANCELLED])
-                ->orWhere(fn (Builder $active) => $active->ready());
+                ->orWhere(fn (Builder $active) => $active->ready())
+                ->orWhere(fn (Builder $active) => $active->held());
         });
     }
 
@@ -170,13 +171,13 @@ class OrderDelivery extends Model
 
     public function canDeliver(): bool
     {
-        return $this->isEditable() && ! $this->isManuallySuspended() && $this->is_eligible;
+        return $this->isEditable() && ! $this->isManuallySuspended() && $this->is_eligible && ! $this->isHeld();
     }
 
     public function requiresCashReceipt(): bool
     {
         return in_array($this->status, [self::ACTIVE, self::DELIVERED], true) && ! $this->isManuallySuspended() && $this->is_eligible
-            && $this->payment === 'cash' && ! $this->hasCashReceipt();
+            && ! $this->isHeld() && $this->payment === 'cash' && ! $this->hasCashReceipt();
     }
 
     public function hasCashReceipt(): bool

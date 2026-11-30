@@ -34,6 +34,7 @@ class Setting extends Model
         'smsoffice.redirect_to' => 'string',
 
         'shop.completed_emails' => 'string',
+        'shop.cash_approval_limit' => 'float',
 
         'shop.dial_scheme' => 'string',
         'shop.phone_country' => 'string',

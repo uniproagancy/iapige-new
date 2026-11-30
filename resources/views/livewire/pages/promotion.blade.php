@@ -40,12 +40,6 @@
             @endif
         </div>
 
-        @if ($campaign['ends_at'])
-            <p class="promo-page__until">
-                {{ __('promo.until', ['date' => \Illuminate\Support\Carbon::parse($campaign['ends_at'])->translatedFormat('j F')]) }}
-            </p>
-        @endif
-
         @if (! $onOffer)
             <div class="empty">
                 <b>{{ __('promo.empty') }}</b>

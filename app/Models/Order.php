@@ -31,6 +31,8 @@ class Order extends Model
             'is_paid' => 'boolean',
             'is_regional' => 'boolean',
             'paid_at' => 'datetime',
+            'cash_approved_at' => 'datetime',
+            'cash_approved_total' => 'decimal:2',
             'installment_months' => 'integer',
         ];
     }
@@ -119,6 +121,12 @@ class Order extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /* The owner who said yes to a large cash-on-delivery order. */
+    public function cashApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cash_approved_by');
     }
 
     protected static function booted(): void

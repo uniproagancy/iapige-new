@@ -54,17 +54,18 @@ class DeliveryAccountingExport
         $this->mergedText($sheet, 'A3:D3', __('accounting.export.manual_help'));
         $sheet->getStyle('A3:D3')->getFont()->setSize(10)->getColor()->setARGB('FF7A5A00');
         $sheet->getStyle('A3:D3')->getAlignment()->setWrapText(true);
-        $sheet->getRowDimension(3)->setRowHeight(32);
+        $sheet->getRowDimension(3)->setRowHeight(48);
         $row = 5;
         $ordersByDate = $data['orders']
             ->filter(fn (array $order) => in_array($order['status'], ['active', 'delivered'], true))
             ->groupBy('delivery_date');
-        $period = ['sales' => [], 'cost' => [], 'expenses' => [], 'profit' => []];
+        $period = ['sales' => [], 'cost' => [], 'courier' => [], 'expenses' => [], 'full_cost' => [], 'profit' => []];
         foreach (CarbonPeriod::create($data['from'], $data['to']) as $date) {
             $key = $date->toDateString();
             $this->heading($sheet, $row++, __('accounting.export.day_title', ['date' => $date->format('d.m.Y')]), 'FFFF7900', 13);
             $daySales = [];
             $dayCosts = [];
+            $dayCourier = [];
             $supplierGroup = null;
             foreach ($ordersByDate->get($key, collect())->values() as $index => $order) {
                 if ($supplierGroup !== $order['supplier_group']) {
@@ -74,9 +75,23 @@ class DeliveryAccountingExport
                 $this->heading($sheet, $row++, __('accounting.export.order_title', ['number' => $index + 1, 'order' => $order['order_number']]).' · '.__('delivery.'.$order['status']), 'FFE8EDF4', 11, 'FF283046');
                 $this->detail($sheet, $row++, __('accounting.export.customer'), $order['customer_name']);
                 $this->detail($sheet, $row++, __('accounting.export.phone'), $order['phone']);
+                $address = trim((string) ($order['address'] ?? ''));
+                $city = trim((string) ($order['city'] ?? ''));
+                if ($city !== '' && mb_stripos($address, $city) === false) {
+                    $address = $address === '' ? $city : $city.', '.$address;
+                }
+                $address = $address !== '' ? $address : '—';
+                $this->detail($sheet, $row, __('accounting.export.address'), $address);
+                $sheet->getStyle('A'.$row.':D'.$row)->getAlignment()->setWrapText(true);
+                // Give long and multiline delivery addresses room in the merged B:D cell.
+                $addressLines = array_sum(array_map(fn (string $line) => max(1, (int) ceil(mb_strlen($line) / 40)), preg_split('/\R/u', $address) ?: [$address]));
+                $sheet->getRowDimension($row++)->setRowHeight(min(400, max(36, $addressLines * 18)));
+                $this->detail($sheet, $row, __('accounting.export.payment'), $order['payment_label'] ?? ((string) ($order['payment'] ?? '') ?: '—'));
+                $sheet->getStyle('A'.$row.':D'.$row)->getAlignment()->setWrapText(true);
+                $sheet->getRowDimension($row++)->setRowHeight(36);
                 $lines = $order['lines']->isEmpty() ? collect([null]) : $order['lines'];
                 if ($lines->count() === 1) {
-                    [$sale, $cost, $profit] = $this->singleOrder($book, $sheet, $order, $lines->first(), $row);
+                    [$sale, $cost, $courier, $profit] = $this->singleOrder($book, $sheet, $order, $lines->first(), $row);
                 } else {
                     $costCells = [];
                     $lines = $order['lines']->isEmpty() ? collect([null]) : $order['lines'];
@@ -117,14 +132,14 @@ class DeliveryAccountingExport
                     $this->moneyRow($sheet, $row++, __('accounting.export.shipping_once'), $order['shipping_cents']);
                     $cost = 'D'.$row;
                     $this->formulaRow($sheet, $row++, __('accounting.export.order_cost_total'), $this->completeSum($costCells), true);
-                    $profit = 'D'.$row;
-                    $this->formulaRow($sheet, $row++, __('accounting.export.order_profit'), '=IF(COUNT('.$cost.')=1,ROUND('.$sale.'-'.$cost.',2),"")', true);
+                    [$courier, $profit] = $this->courierAndProfit($sheet, $sale, $cost, $row);
                 }
-                foreach (['SALE' => $sale, 'COST' => $cost, 'PROFIT' => $profit] as $suffix => $cell) {
+                foreach (['SALE' => $sale, 'COST' => $cost, 'COURIER' => $courier, 'PROFIT' => $profit] as $suffix => $cell) {
                     $this->name($book, $sheet, 'ORDER_'.$order['delivery_id'].'_'.$suffix, $cell);
                 }
                 $daySales[] = $sale;
                 $dayCosts[] = $cost;
+                $dayCourier[] = $courier;
                 $row += 2;
             }
             $this->heading($sheet, $row++, __('accounting.export.day_summary', ['date' => $date->format('d.m.Y')]), 'FF283046', 12);
@@ -134,6 +149,8 @@ class DeliveryAccountingExport
             $day['cost'] = 'D'.$row;
             $this->formulaRow($sheet, $row++, __('accounting.export.purchase_total'), $this->completeSum($dayCosts, true), true);
             $this->formulaRow($sheet, $row++, __('accounting.export.gross_profit'), '=IF(COUNT('.$day['cost'].')=1,ROUND('.$day['sales'].'-'.$day['cost'].',2),"")');
+            $day['courier'] = 'D'.$row;
+            $this->formulaRow($sheet, $row++, __('accounting.export.courier_total'), $this->completeSum($dayCourier, true), true);
             $expenseCells = [];
             foreach (['DRIVER' => 'driver_fuel', 'BOOST' => 'boost', 'OTHER' => 'other'] as $suffix => $label) {
                 $cell = 'D'.$row;
@@ -145,9 +162,11 @@ class DeliveryAccountingExport
             }
             $day['expenses'] = 'D'.$row;
             $refs = implode(',', $expenseCells);
-            $this->formulaRow($sheet, $row++, __('accounting.export.total_expenses'), '=IF(OR(COUNT('.$refs.')<>COUNTA('.$refs.'),MIN('.$refs.')<0),"",SUM('.$refs.'))', true);
+            $this->formulaRow($sheet, $row++, __('accounting.export.total_expenses'), '=IF(OR(NOT(ISNUMBER('.$day['courier'].')),COUNT('.$refs.')<>COUNTA('.$refs.'),MIN('.$refs.')<0),"",ROUND(SUM('.$refs.','.$day['courier'].'),2))', true);
+            $day['full_cost'] = 'D'.$row;
+            $this->formulaRow($sheet, $row++, __('accounting.export.full_cost'), $this->completeSum([$day['cost'], $day['expenses']], true), true);
             $day['profit'] = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.final_profit'), '=IF(COUNT('.$day['cost'].','.$day['expenses'].')=2,ROUND('.$day['sales'].'-'.$day['cost'].'-'.$day['expenses'].',2),"")', true);
+            $this->formulaRow($sheet, $row++, __('accounting.export.final_profit'), '=IF(ISNUMBER('.$day['full_cost'].'),ROUND('.$day['sales'].'-'.$day['full_cost'].',2),"")', true);
             $sheet->getStyle('A'.($row - 1).':D'.($row - 1))->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE4F5E9');
             foreach ($day as $suffix => $cell) {
                 $period[$suffix][] = $cell;
@@ -157,7 +176,7 @@ class DeliveryAccountingExport
         }
         if (count($period['sales']) > 1) {
             $this->heading($sheet, $row++, __('accounting.export.period_total'), 'FF283046', 12);
-            foreach (['sales' => 'sales_total', 'cost' => 'purchase_total', 'expenses' => 'total_expenses', 'profit' => 'final_profit'] as $key => $label) {
+            foreach (['sales' => 'sales_total', 'cost' => 'purchase_total', 'courier' => 'courier_total', 'expenses' => 'total_expenses', 'full_cost' => 'full_cost', 'profit' => 'final_profit'] as $key => $label) {
                 $cell = 'D'.$row;
                 $formula = $key === 'sales' ? $this->sum($period[$key]) : $this->completeSum($period[$key]);
                 $this->formulaRow($sheet, $row++, __('accounting.export.'.$label), $formula, true);
@@ -206,15 +225,27 @@ class DeliveryAccountingExport
             $cost = 'D'.$row;
             $this->formulaRow($sheet, $row++, __('accounting.export.order_cost_total'), '=IF('.$quantityCell.'=0,0,IF(AND(ISNUMBER('.$unitCost.'),'.$unitCost.'>=0),ROUND('.$quantityCell.'*'.$unitCost.',2),""))', true);
         }
-        $profit = 'D'.$row;
-        $this->formulaRow($sheet, $row++, __('accounting.export.order_profit'), '=IF(AND(ISNUMBER('.$cost.'),'.$cost.'>=0),ROUND('.$sale.'-'.$cost.',2),"")', true);
+        [$courier, $profit] = $this->courierAndProfit($sheet, $sale, $cost, $row);
         if ($line !== null) {
             $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_UNIT_COST', $unitCost);
             $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_COST', $cost);
             $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_PROFIT', $profit);
         }
 
-        return [$sale, $cost, $profit];
+        return [$sale, $cost, $courier, $profit];
+    }
+
+    protected function courierAndProfit(Worksheet $sheet, string $sale, string $cost, int &$row): array
+    {
+        // Courier expense is entered once for the entire order (including multi-item orders).
+        $courier = 'D'.$row;
+        $this->label($sheet, $row, __('accounting.export.courier_fee'));
+        $this->input($sheet, $courier);
+        $sheet->getRowDimension($row++)->setRowHeight(28);
+        $profit = 'D'.$row;
+        $this->formulaRow($sheet, $row++, __('accounting.export.order_profit'), '=IF(AND(ISNUMBER('.$cost.'),'.$cost.'>=0,ISNUMBER('.$courier.'),'.$courier.'>=0),ROUND('.$sale.'-'.$cost.'-'.$courier.',2),"")', true);
+
+        return [$courier, $profit];
     }
 
     protected function completeSum(array $cells, bool $nonnegative = false): string
