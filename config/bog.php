@@ -10,6 +10,10 @@ return [
         'order_url' => env('BOG_INSTALLMENT_ORDER_URL', 'https://installment.bog.ge/v1/installment/checkout'),
         'status_url' => env('BOG_INSTALLMENT_STATUS_URL', 'https://installment.bog.ge/v1/installment/checkout'),
         'handling_fee' => (float) env('BOG_INSTALLMENT_FEE', 0.05),
+
+        /* The interest-free split ("ZERO") costs the shop too, so it is passed
+           on like the instalment fee, at its own rate. */
+        'split_fee' => (float) env('BOG_SPLIT_FEE', 0.05),
         'months' => [3, 6, 12, 18, 24],
     ],
 

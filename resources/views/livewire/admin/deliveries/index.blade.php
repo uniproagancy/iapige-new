@@ -23,6 +23,11 @@
         .delivery-board .db-tab-region{border-color:#28c76f99;color:#5fd99a}
         .delivery-board .db-tab-region.is-selected{background:#28c76f26;border-color:#28c76f;color:#8ff0bd}
         .delivery-board .db-tab span{border-radius:6px;min-width:22px;padding:1px 6px;background:#414b65;color:#fff;font-size:11px}
+        .delivery-board .db-cash-summary{margin-top:14px;padding:11px 14px;border:1px solid var(--delivery-border);border-radius:9px;background:#151d3145}
+        .delivery-board .db-cash-totals{display:flex;flex-wrap:wrap;gap:8px 24px;margin:5px 0 0;font-variant-numeric:tabular-nums}
+        .delivery-board .db-cash-totals dt{color:var(--delivery-muted);font-size:12px;font-weight:400;margin-bottom:2px}
+        .delivery-board .db-cash-totals dd{color:#f0f2f8;font-size:15px;font-weight:600;margin-bottom:0;white-space:nowrap}
+        .delivery-board .db-cash-totals .db-cash-remittance{color:#75e6a9}
         .delivery-board .db-meta-bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0 16px;font-size:12px;color:var(--delivery-muted)}
         .delivery-board .db-live{display:inline-flex;align-items:center;gap:7px}.delivery-board .db-live::before{content:"";width:7px;height:7px;border-radius:50%;background:#28c76f}
         .delivery-board .db-primary{background:var(--delivery-orange);border-color:var(--delivery-orange);color:#fff}
@@ -48,6 +53,9 @@
         .delivery-board .db-status-cancelled{background:#ea545522;color:#ff9293}
         .delivery-board .db-status-held{background:#b369db26;color:#e1b4ff;border:1px solid #b369db66}
         .delivery-board .db-held-notice{background:#b369db14;border:1px solid #b369db55;color:#dfb4f4;padding:12px;border-radius:9px;font-size:12px}
+        .delivery-board .db-action-held{border-color:#b369db;color:#d48bff;background:transparent}
+        .delivery-board .db-action-held:hover{border-color:#b369db;background:#b369db26;color:#e1b4ff}
+        .delivery-board .db-held-reason{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}
         .delivery-board .db-order-body{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(270px,1fr)}
         .delivery-board .db-products{padding:18px;border-right:1px solid #ffffff0d}
         .delivery-board .db-product+.db-product{border-top:1px solid #ffffff12;padding-top:16px;margin-top:16px}
@@ -178,7 +186,27 @@
                 {{ __('delivery.regional') }}
                 <span>{{ $regionalCount }}</span>
             </button>
+            @if($isOwner)
+                <button type="button" class="db-tab {{ ($cashOnly ?? false) ? 'is-selected' : '' }}" wire:click="toggleCashOnly" aria-pressed="{{ ($cashOnly ?? false) ? 'true' : 'false' }}">
+                    {{ __('courier_cash_filter.cash') }}
+                </button>
+            @endif
         </div>
+
+        @if($isStaff && $status === 'held' && !$allDates)
+            <p class="db-muted mt-2 mb-0">{{ __('delivery_suspension.held_date_help') }}</p>
+        @endif
+
+        @if($isOwner && ($cashTotals ?? null) !== null)
+            <section class="db-cash-summary" aria-labelledby="delivery-cash-summary-title" aria-live="polite">
+                <h3 class="h6 mb-0" id="delivery-cash-summary-title">{{ __('courier_cash_filter.confirmed', ['count' => $cashTotals['orders']]) }}</h3>
+                <dl class="db-cash-totals">
+                    <div><dt>{{ __('courier_cash_filter.received') }}</dt><dd>{{ money($cashTotals['received_cents'] / 100, 2) }}</dd></div>
+                    <div><dt>{{ __('courier_cash_filter.fee') }}</dt><dd>{{ money($cashTotals['fee_cents'] / 100, 2) }}</dd></div>
+                    <div><dt>{{ __('courier_cash_filter.remittance') }}</dt><dd class="db-cash-remittance">{{ money($cashTotals['remittance_cents'] / 100, 2) }}</dd></div>
+                </dl>
+            </section>
+        @endif
     </div>
 
     <div class="db-meta-bar">
@@ -189,7 +217,7 @@
     @if($deliveries->isNotEmpty() || ($operator ?? '') !== '')
         <div class="db-meta-bar">
             <strong>{{ __('delivery.orders_count', ['count' => $matchingCount ?? $deliveries->total()]) }}</strong>
-            @if($deliveries->isNotEmpty())
+            @if($deliveries->isNotEmpty() && ! ($isOwner && ($cashOnly ?? false)))
                 <span>{{ __('delivery.page_total') }}: <strong>{{ money($deliveries->sum('total')) }}</strong></span>
             @endif
         </div>
@@ -205,6 +233,7 @@
                 @php
                     $delivery = $entry['delivery'];
                     $isHeld = $delivery->isHeld();
+                    $isManuallySuspended = $isStaff && $delivery->isManuallySuspended();
                     $isPickedUp = $delivery->status === 'active' && $delivery->isPickedUp();
                     $visibleStatus = $isHeld ? 'held' : ($isPickedUp ? 'picked_up' : $delivery->status);
                     $orderComments = isset($comments)
@@ -230,7 +259,16 @@
                         </div>
                     </div>
                     @if($isHeld)
-                        <div class="db-held-notice m-1 mb-0">{{ __('delivery.held_help') }}</div>
+                        <div class="db-held-notice m-1 mb-0">
+                            @if($isManuallySuspended)
+                                <strong>{{ __('delivery_suspension.reason') }}</strong>
+                                <p class="db-held-reason">{{ $delivery->suspension_reason }}</p>
+                                <small class="db-muted d-block mt-1">{{ __('delivery_suspension.suspended_at') }}: {{ $delivery->suspended_at?->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }}</small>
+                                <p class="mt-1 mb-0">{{ __('delivery_suspension.card_help') }}</p>
+                            @else
+                                {{ __('delivery.held_help') }}
+                            @endif
+                        </div>
                     @endif
                     <div class="db-order-body">
                         <div class="db-products">
@@ -358,6 +396,11 @@
                                 @endif
                                 @if($delivery->isEditable())
                                     <button type="button" class="btn btn-sm btn-outline-primary" wire:click="openEdit({{ $delivery->id }})">{{ __('delivery.edit') }}</button>
+                                    @if($delivery->canSuspend())
+                                        <button type="button" class="btn btn-sm db-action-held" wire:click="openSuspend({{ $delivery->id }})" wire:loading.attr="disabled" wire:target="openSuspend({{ $delivery->id }})">{{ __('delivery_suspension.suspend') }}</button>
+                                    @elseif($delivery->canResume())
+                                        <button type="button" class="btn btn-sm btn-outline-success" wire:click="openResume({{ $delivery->id }})" wire:loading.attr="disabled" wire:target="openResume({{ $delivery->id }})">{{ __('delivery_suspension.resume') }}</button>
+                                    @endif
                                     <button type="button" class="btn btn-sm btn-outline-warning" wire:click="openPostpone({{ $delivery->id }})">{{ __('delivery.postpone') }}</button>
                                     <button type="button" class="btn btn-sm btn-outline-danger" wire:click="openCancel({{ $delivery->id }})">{{ __('delivery.cancel_delivery') }}</button>
                                 @endif
@@ -405,7 +448,7 @@
                 <div class="modal-content">
                     <div class="modal-header">
                         <div>
-                            <h4 id="delivery-modal-title" class="modal-title">{{ __('delivery.'.($modalTitles[$modal] ?? 'title')) }}</h4>
+                            <h4 id="delivery-modal-title" class="modal-title">{{ in_array($modal, ['suspend', 'resume'], true) ? __('delivery_suspension.'.$modal.'_title') : __('delivery.'.($modalTitles[$modal] ?? 'title')) }}</h4>
                             @if($selectedDelivery)
                                 <small class="db-muted">{{ $selectedDelivery->order?->number ?? '#'.$selectedDelivery->order_id }} · {{ $selectedDelivery->name }}</small>
                             @endif
@@ -493,14 +536,18 @@
                             @elseif($modal === 'history' && $selectedDelivery)
                                 @forelse($events as $event)
                                     @php
-                                        $eventKey = 'delivery.event_'.substr($event->type, strlen('delivery_'));
+                                        $eventKey = match (true) {
+                                            $event->type === 'delivery_suspended' => 'delivery_suspension.event_suspended',
+                                            $event->type === 'delivery_resumed' && $event->from === 'suspended' => 'delivery_suspension.event_resumed',
+                                            default => 'delivery.event_'.substr($event->type, strlen('delivery_')),
+                                        };
                                     @endphp
                                     <div class="db-history-item">
                                         <strong>{{ \Illuminate\Support\Facades\Lang::has($eventKey) ? __($eventKey) : __('delivery.event_changed') }}</strong>
                                         <div class="db-muted mt-1">{{ $event->created_at->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }} · {{ $event->user?->name ?? __('delivery.system') }}</div>
                                         @if(($event->from || $event->to) && $event->type !== 'delivery_assigned')
                                             @php
-                                                $eventValues = ['active' => __('delivery.active'), 'delivered' => __('delivery.delivered'), 'cancelled' => __('delivery.cancelled'), 'ready' => __('delivery.active'), 'held' => __('delivery.held'), 'picked_up' => __('delivery.picked_up'), 'not_picked_up' => __('delivery.not_picked_up'), 'paid' => __('delivery.paid'), 'unpaid' => __('delivery.unpaid')];
+                                                $eventValues = ['active' => __('delivery.active'), 'delivered' => __('delivery.delivered'), 'cancelled' => __('delivery.cancelled'), 'ready' => __('delivery.active'), 'held' => __('delivery.held'), 'suspended' => __('delivery.held'), 'picked_up' => __('delivery.picked_up'), 'not_picked_up' => __('delivery.not_picked_up'), 'paid' => __('delivery.paid'), 'unpaid' => __('delivery.unpaid')];
                                             @endphp
                                             <div class="db-muted mt-1">{{ $eventValues[$event->from] ?? $event->from }} → {{ $eventValues[$event->to] ?? $event->to }}</div>
                                         @endif
@@ -538,6 +585,19 @@
                                 <div class="db-total mt-2"><span>{{ __('delivery.order_total') }}</span><strong>{{ $modal !== 'delivered' ? money(($expectedCashAmount ?? 0) / 100, 2) : money($selectedDelivery->total) }}</strong></div>
                                 <div class="d-flex justify-content-between mt-2 {{ $modal !== 'delivered' ? 'text-warning' : 'text-success' }}"><span>{{ __('delivery.courier_due') }}</span><strong>{{ $modal !== 'delivered' ? money(($expectedCashAmount ?? 0) / 100, 2) : money(0) }}</strong></div>
                                 @if($modal === 'delivered')<p class="db-muted mt-2 mb-0">{{ __('delivery.confirm_delivered_payment') }}</p>@endif
+                            @elseif($modal === 'suspend' && $isStaff && $selectedDelivery)
+                                <div class="db-held-notice mb-2">{{ __('delivery_suspension.suspend_help') }}</div>
+                                <label for="suspension-reason">{{ __('delivery_suspension.reason') }} <span class="text-danger">*</span></label>
+                                <textarea id="suspension-reason" class="form-control" rows="4" wire:model="reason" required maxlength="2000" placeholder="{{ __('delivery_suspension.reason_placeholder') }}"></textarea>
+                            @elseif($modal === 'resume' && $isStaff && $selectedDelivery)
+                                <div class="db-held-notice mb-2">
+                                    <strong>{{ __('delivery_suspension.reason') }}</strong>
+                                    <p class="db-held-reason">{{ $selectedDelivery->suspension_reason }}</p>
+                                </div>
+                                <p class="db-muted">{{ __('delivery_suspension.resume_help') }}</p>
+                                <p class="mb-1">{{ __('delivery_suspension.current_date') }}: <strong>{{ $selectedDelivery->delivery_date->format('d.m.Y') }}</strong></p>
+                                <label for="resume-date">{{ __('delivery_suspension.resume_date') }}</label>
+                                <input id="resume-date" type="date" class="form-control" wire:model="newDate" required>
                             @elseif(in_array($modal, ['postpone', 'comment', 'cancel'], true) && $isStaff)
                                 @if($modal === 'postpone')
                                     <p class="db-muted">{{ __('delivery.postpone_help') }}</p>
@@ -553,8 +613,14 @@
                         <div class="modal-footer">
                             <button type="button" class="btn btn-outline-secondary" wire:click="closeModal">{{ __('delivery.close') }}</button>
                             @if($modal !== 'history')
-                                <button type="submit" class="btn {{ $modal === 'cancel' ? 'btn-danger' : (in_array($modal, ['delivered', 'cash-delivered', 'cash-received'], true) ? 'btn-success' : 'db-primary') }}" wire:loading.attr="disabled" wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">
-                                    <span wire:loading.remove wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">{{ $modal === 'picked-up' ? __('delivery.confirm_all_picked_up') : ($modal === 'cash-received' ? __('delivery.cash_receipt_only_confirm', ['amount' => money(($expectedCashAmount ?? 0) / 100, 2)]) : ($modal === 'cash-delivered' ? __('delivery.cash_received_confirm', ['amount' => money(($expectedCashAmount ?? 0) / 100, 2)]) : ($modal === 'delivered' ? __('delivery.mark_delivered') : ($modal === 'cancel' ? __('delivery.cancel_delivery') : __('delivery.save'))))) }}</span>
+                                <button type="submit" class="btn {{ $modal === 'cancel' ? 'btn-danger' : ($modal === 'suspend' ? 'db-action-held' : (in_array($modal, ['delivered', 'cash-delivered', 'cash-received', 'resume'], true) ? 'btn-success' : 'db-primary')) }}" wire:loading.attr="disabled" wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">
+                                    <span wire:loading.remove wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">
+                                        @if(in_array($modal, ['suspend', 'resume'], true))
+                                            {{ __('delivery_suspension.'.$modal) }}
+                                        @else
+                                            {{ $modal === 'picked-up' ? __('delivery.confirm_all_picked_up') : ($modal === 'cash-received' ? __('delivery.cash_receipt_only_confirm', ['amount' => money(($expectedCashAmount ?? 0) / 100, 2)]) : ($modal === 'cash-delivered' ? __('delivery.cash_received_confirm', ['amount' => money(($expectedCashAmount ?? 0) / 100, 2)]) : ($modal === 'delivered' ? __('delivery.mark_delivered') : ($modal === 'cancel' ? __('delivery.cancel_delivery') : __('delivery.save'))))) }}
+                                        @endif
+                                    </span>
                                     <span wire:loading wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">{{ __('delivery.saving') }}</span>
                                 </button>
                             @endif

@@ -4,6 +4,7 @@
 @php
     $chatProductSlug = request()->routeIs('product') ? request()->route('slug') : null;
     $chatCategorySlug = request()->routeIs('catalog') ? request()->route('slug') : null;
+    $chatPromotionSlug = request()->routeIs('promotion') ? request()->route('slug') : null;
     $chatSection = match (true) {
         request()->routeIs('product') && is_string($chatProductSlug) => 'product',
         request()->routeIs('catalog') => 'catalog',
@@ -27,6 +28,9 @@
     @endif
     @if (is_string($chatCategorySlug) && preg_match('/\A[\pL\pN][\pL\pN._~-]{0,189}\z/u', $chatCategorySlug))
         data-category-slug="{{ $chatCategorySlug }}"
+    @endif
+    @if (is_string($chatPromotionSlug) && preg_match('/\A[\pL\pN][\pL\pN._~-]{0,189}\z/u', $chatPromotionSlug))
+        data-promotion-slug="{{ $chatPromotionSlug }}"
     @endif
     data-copy="{{ json_encode(trans('sales_chat.widget') + [
         'phone_error' => __('sales_chat.phone_invalid'),
@@ -92,6 +96,6 @@
     </section>
 </div>
 
-<script src="{{ asset('sales-chat-widget-20261125-catalog.js') }}" defer></script>
+<script src="{{ asset('sales-chat-widget-20261127-catalog.js') }}" defer></script>
 <script src="{{ asset('sales-chat-presence-20261124.js') }}" defer></script>
 <script src="{{ asset('sales-chat-invite-20261124.js') }}" defer></script>

@@ -20,7 +20,9 @@ return [
     'split' => [
         'merchant_id' => env('CREDO_SPLIT_MERCHANT_ID'),
         'widget_url' => env('CREDO_SPLIT_WIDGET_URL', env('CREDO_WIDGET_URL', 'https://ganvadeba.credo.ge/widget/')),
-        'fee' => (float) env('CREDO_SPLIT_FEE', env('CREDO_FEE', 0.10)),
+        /* Its own rate: falling back to the instalment's 10% overcharged a
+           split that the bank prices lower. */
+        'fee' => (float) env('CREDO_SPLIT_FEE', 0.05),
         'field' => env('CREDO_SPLIT_FIELD', 'credoinstallment'),
         'label' => env('CREDO_SPLIT_LABEL', 'Credo Split'),
         'status_url' => env('CREDO_SPLIT_STATUS_URL', env('CREDO_STATUS_URL', 'https://ganvadeba.credo.ge/widget/api.php')),

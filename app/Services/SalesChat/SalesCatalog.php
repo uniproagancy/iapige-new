@@ -8,6 +8,7 @@ use App\Models\Language;
 use App\Models\Product;
 use App\Models\ProductSpec;
 use App\Support\Catalog;
+use App\Support\CategoryTree;
 use App\Support\Slug;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -33,23 +34,57 @@ class SalesCatalog
     }
 
     /** @return list<array{id:int,type:'product'|'category',name:string,url:string,price_text?:string}> */
-    public function find(string $query, ?int $maxPrice, array $filters = [], ?int $minPrice = null, ?string $sort = null): array
+    public function find(string $query, ?int $maxPrice, array $filters = [], ?int $minPrice = null, ?string $sort = null, ?string $categorySlug = null): array
+    {
+        return $this->findProducts($query, $maxPrice, $filters, $minPrice, $sort, false, null, $categorySlug);
+    }
+
+    /** Search the same live storefront and attribute filters, but only current offers. */
+    public function promotionProducts(string $query, ?int $maxPrice, array $filters = [], ?int $minPrice = null, ?string $sort = null, ?int $campaignId = null): array
+    {
+        return $this->findProducts($query, $maxPrice, $filters, $minPrice, $sort, true, $campaignId);
+    }
+
+    private function findProducts(string $query, ?int $maxPrice, array $filters, ?int $minPrice, ?string $sort, bool $offers = false, ?int $campaignId = null, ?string $categorySlug = null): array
     {
         $intent = new SalesCatalogQuery($query);
-        if ($intent->words === [] && $filters === []) {
+        if (! $offers && $categorySlug === null && $intent->words === [] && $filters === [] && $maxPrice === null && $minPrice === null && $sort === null) {
             return [];
         }
 
         $matches = $this->categoryMatches($intent);
-        $categories = collect($matches)->map(fn (array $match) => $this->categoryCard($match['category']))
+        if ($categorySlug !== null) {
+            $explicit = $this->categoryModelFromSlug($categorySlug);
+            if ($explicit === null) {
+                return [];
+            }
+            $matched = [];
+            foreach ($explicit->ancestorsAndSelf() as $ancestor) {
+                $matched = [...$matched, ...($intent->match($ancestor)['matched'] ?? [])];
+            }
+            $matches = [['category' => $explicit, 'matched' => array_values(array_unique($matched)), 'score' => PHP_INT_MAX]];
+        }
+        $categories = $offers ? [] : collect($matches)->map(fn (array $match) => $this->categoryCard($match['category']))
             ->filter()->take(self::CATEGORY_LIMIT)->values()->all();
         if (count($filters) > 12 || ($minPrice !== null && $maxPrice !== null && $minPrice > $maxPrice)) {
             return $categories;
         }
 
         $products = $this->products();
-        $this->filters()->apply($products, $filters, $matches[0]['category'] ?? null);
+        if ($offers) {
+            if ($campaignId !== null) {
+                $products->whereHas('livePromotions', fn (Builder $q) => $q->where('promotions.id', $campaignId));
+            } else {
+                $products->where(fn (Builder $q) => $q->whereColumn('old_price', '>', 'price')->orWhereHas('livePromotions'));
+            }
+        }
+        $cardsFor = fn (Builder $builder) => $offers
+            ? $this->offerCards($builder, $intent->phrase, $minPrice, $maxPrice, $sort, $campaignId)
+            : (($maxPrice !== null || $minPrice !== null || $sort !== null)
+                ? $this->offerCards($builder, $intent->phrase, $minPrice, $maxPrice, $sort, null, false)
+                : $this->productCards($builder, $intent->phrase, $minPrice, $maxPrice, $sort));
         $terms = array_values($intent->words);
+        $category = $matches[0]['category'] ?? null;
         if ($matches !== []) {
             $best = $matches[0];
             $branch = collect($matches)->takeWhile(fn (array $match) => $match['score'] === $best['score'])
@@ -57,12 +92,17 @@ class SalesCatalog
                 ->flatMap(fn (array $match) => $match['category']->descendantAndSelfIds())->unique()->all();
             $products->whereIntegerInRaw('category_id', array_intersect($branch, array_keys(Catalog::stocked())));
             $terms = $intent->without($best['matched']);
+            if ($filters === []) {
+                $filters = $this->filters()->inferVisibleQuantity($category, $terms);
+            }
+            $terms = $this->filters()->withoutDuplicateTerms($category, $terms, $filters);
         }
+        $this->filters()->apply($products, $filters, $category);
 
         if ($matches === [] && count($terms) > 1) {
             $phrase = clone $products;
             $this->matchProductWord($phrase, $intent->phrase);
-            $cards = $this->productCards($phrase, $intent->phrase, $minPrice, $maxPrice, $sort);
+            $cards = $cardsFor($phrase);
             if ($cards !== []) {
                 return [...$cards, ...$categories];
             }
@@ -72,16 +112,65 @@ class SalesCatalog
         foreach ($terms as $word) {
             $this->matchProductWord($nameAndFields, $word);
         }
-        $cards = $this->productCards($nameAndFields, $intent->phrase, $minPrice, $maxPrice, $sort);
+        $cards = $cardsFor($nameAndFields);
 
         if ($cards === [] && $terms !== []) {
             foreach ($terms as $word) {
                 $this->matchProductWord($products, $word, true);
             }
-            $cards = $this->productCards($products, $intent->phrase, $minPrice, $maxPrice, $sort);
+            $cards = $cardsFor($products);
         }
 
         return [...$cards, ...$categories];
+    }
+
+    /**
+     * Rank every matching public offer on its actual checkout price, not the
+     * regular price of an arbitrary first page. Read in chunks, keep only five.
+     */
+    private function offerCards(Builder $products, string $phrase, ?int $minPrice, ?int $maxPrice, ?string $sort, ?int $campaignId, bool $requireDiscount = true): array
+    {
+        if ($maxPrice !== null) {
+            $products->where(fn (Builder $q) => $q->where('price', '<=', $maxPrice)->orWhereHas('livePromotions'));
+        }
+        if ($minPrice !== null) {
+            $products->where('price', '>=', $minPrice);
+        }
+
+        $locales = array_unique([app()->getLocale(), Language::defaultCode()]);
+        $query = (clone $products)->withoutEagerLoads()->with([
+            'translations' => fn ($translations) => $translations
+                ->select('product_id', 'locale', 'name', 'slug')->whereIn('locale', $locales),
+            'livePromotions',
+        ])
+            ->select('products.id', 'products.sku', 'products.price', 'products.old_price', 'products.sales_count');
+        $exact = mb_strtolower(trim($phrase));
+        $top = [];
+        $query->chunkById(250, function ($chunk) use (&$top, $exact, $sort, $minPrice, $maxPrice, $campaignId, $requireDiscount): void {
+            foreach ($chunk as $product) {
+                $card = $this->productCard($product, $maxPrice, $minPrice);
+                $discount = $requireDiscount ? SalesPromotions::discountDetails($product) : [];
+                // Named campaigns may contain items without a struck-through
+                // price. They are members, not necessarily discounted items.
+                if ($card === null || ($requireDiscount && $campaignId === null && $discount === [])) {
+                    continue;
+                }
+                $price = $product->sellingPrice();
+                $model = $exact !== '' && in_array($exact, [mb_strtolower((string) $product->sku), mb_strtolower((string) $product->name), mb_strtolower((string) $product->slug)], true);
+                $rank = match ($sort) {
+                    'price_asc', 'price-asc' => [$price, -$product->sales_count, $product->id],
+                    'price_desc', 'price-desc' => [-$price, -$product->sales_count, $product->id],
+                    'discount_desc', 'discount-desc' => [-($discount['discount_percent'] ?? 0), $price, -$product->sales_count, $product->id],
+                    default => [$model ? 0 : 1, $maxPrice !== null ? $price : -$product->sales_count, $product->id],
+                };
+                $top[] = ['card' => $card + $discount, 'rank' => $rank];
+                // The list stays tiny regardless of the number of offers.
+                usort($top, fn (array $a, array $b) => $a['rank'] <=> $b['rank']);
+                $top = array_slice($top, 0, self::PRODUCT_LIMIT);
+            }
+        }, 'products.id', 'id');
+
+        return array_column($top, 'card');
     }
 
     private function matchProductWord(Builder $products, string $word, bool $includeDescription = false): void
@@ -108,10 +197,19 @@ class SalesCatalog
                     ->whereRaw("LOWER(REPLACE(REPLACE(label, ' ', ''), '-', '')) = ?", [$compact])))
                 ->orWhereHas('specs.translations', fn (Builder $specs) => $specs
                     ->whereRaw("LOWER(REPLACE(REPLACE(value, ' ', ''), '-', '')) = ?", [$compact]));
-            if ($includeDescription && ! preg_match('/^\d/u', $word)) {
-                $candidates->orWhereHas('translations', fn (Builder $details) => $details->where('description', 'like', "%{$word}%"))
-                    ->orWhereHas('attributeValues.translations', fn (Builder $labels) => $labels->where('label', 'like', "%{$word}%"))
-                    ->orWhereHas('specs.translations', fn (Builder $specs) => $specs->where('value', 'like', "%{$word}%"));
+            if ($includeDescription && (! preg_match('/^\d/u', $word) || isset($measurement[1]))) {
+                $variants = [$word];
+                if (isset($measurement[1])) {
+                    $variant = match (mb_strtolower($measurement[2])) {
+                        'gb' => 'გბ', 'tb' => 'ტბ', 'mb' => 'მბ', 'hz' => 'ჰც', 'inch' => 'დიუმი', default => '',
+                    };
+                    $variants = [$word, $measurement[1].' '.$measurement[2], $measurement[1].' '.$variant, $measurement[1].$variant];
+                }
+                foreach (array_unique($variants) as $variant) {
+                    $candidates->orWhereHas('translations', fn (Builder $details) => $details->where('description', 'like', "%{$variant}%"))
+                        ->orWhereHas('attributeValues.translations', fn (Builder $labels) => $labels->where('label', 'like', "%{$variant}%"))
+                        ->orWhereHas('specs.translations', fn (Builder $specs) => $specs->where('value', 'like', "%{$variant}%"));
+                }
             }
         });
     }
@@ -163,14 +261,28 @@ class SalesCatalog
 
         $locales = array_unique([app()->getLocale(), Language::defaultCode(), 'ka', 'en']);
 
-        return Category::active()->whereIntegerInRaw('id', array_keys(Catalog::stocked()))
+        $direct = Category::active()->whereIntegerInRaw('id', array_keys(Catalog::stocked()))
             ->with(['translations' => fn ($translations) => $translations->whereIn('locale', $locales)])
             ->orderBy('sort_order')->orderBy('id')->get()
             ->map(function (Category $category) use ($intent) {
                 $match = $intent->match($category);
 
                 return $match === null ? null : $match + ['category' => $category];
-            })->filter()->sortByDesc('score')->values()->all();
+            })->filter()->keyBy(fn (array $match) => $match['category']->id);
+
+        // "Electronics / computers / laptops" names a path, not three
+        // simultaneous product keywords. Combine actual matched ancestor
+        // labels, but never infer a child without its own matching words.
+        return $direct->map(function (array $match) use ($direct, $intent) {
+            $matched = $match['matched'];
+            foreach (CategoryTree::ancestorIds((int) $match['category']->id) as $ancestor) {
+                $matched = array_unique([...$matched, ...($direct->get($ancestor)['matched'] ?? [])]);
+            }
+            $match['score'] += 20 * (count($matched) - count($match['matched']));
+            $match['matched'] = array_keys(array_intersect_key($intent->words, array_flip($matched)));
+
+            return $match;
+        })->sortByDesc('score')->values()->all();
     }
 
     public function categoryContext(string $query): array
@@ -187,6 +299,28 @@ class SalesCatalog
         $facts = $category ? $this->categoryFacts($category, true, new SalesCatalogQuery($question)) : null;
 
         return $facts === null ? [] : [$facts];
+    }
+
+    public function verifiedPageFilters(string $slug, array $filters): array
+    {
+        $category = $this->categoryModelFromSlug($slug);
+        return $category === null ? [] : $this->filters()->verifiedPageFilters($category, $filters);
+    }
+
+    public function verifiedPageCategorySlug(string $slug, ?int $subcategory = null): ?string
+    {
+        $category = $this->categoryModelFromSlug($slug);
+        if ($category === null) {
+            return null;
+        }
+        if ($subcategory === null || $subcategory === (int) $category->id) {
+            return $category->slug;
+        }
+        if (! in_array($subcategory, $category->descendantAndSelfIds(), true)) {
+            return null;
+        }
+        $selected = Category::active()->withTranslation()->whereIntegerInRaw('id', array_keys(Catalog::stocked()))->find($subcategory);
+        return $selected?->slug;
     }
 
     public function categoryFromSlug(string $slug): ?array
@@ -286,7 +420,7 @@ class SalesCatalog
     private function detailRelations(Builder $query): Builder
     {
         return $query->with([
-            'brand', 'livePromotions',
+            'brand', 'livePromotions' => fn ($promotions) => $promotions->withTranslation(),
             'category' => fn ($category) => $category->withTranslation(),
             'specs' => fn ($specs) => $specs->withTranslation()
                 ->with(['attribute' => fn ($attribute) => $attribute->withTranslation()]),
@@ -306,7 +440,9 @@ class SalesCatalog
             $card['price_text'] = money($price, floor($price) === $price ? 0 : 2);
         }
 
-        $details = $card + [
+        $details = $card + SalesPromotions::discountDetails($product) + [
+            'campaigns' => $product->livePromotions->map(fn ($promotion) => SalesPromotions::campaignCard($promotion))
+                ->filter()->values()->all(),
             'brand' => SalesCatalogFilters::text($product->brand?->name),
             'category' => $product->category?->is_active ? $this->categoryCard($product->category) : null,
             'in_stock' => $product->inStock() && ! $product->is_preorder,

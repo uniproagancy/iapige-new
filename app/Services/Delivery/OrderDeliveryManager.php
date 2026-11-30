@@ -133,6 +133,11 @@ class OrderDeliveryManager
 
             if ($order->trashed() || $order->status === Order::CANCELLED) {
                 $delivery->status = OrderDelivery::CANCELLED;
+                // A final cancellation supersedes a temporary logistics hold.
+                // The original reason and actor remain in the order event history.
+                if ($delivery->suspended_at !== null) {
+                    $delivery->fill(['suspended_at' => null, 'suspended_by' => null, 'suspension_reason' => null]);
+                }
             }
 
             if ($delivery->isDirty()) {
@@ -261,12 +266,80 @@ class OrderDeliveryManager
         }, 3);
     }
 
+    public function suspend(int $id, string $reason, User $actor): OrderDelivery
+    {
+        $actor = $this->suspensionActor($actor);
+        $reason = $this->note($reason);
+        if (! OrderDelivery::supportsManualSuspension()) {
+            $this->suspensionInvalid('suspension_unavailable');
+        }
+
+        return DB::transaction(function () use ($id, $reason, $actor) {
+            [$order, $delivery] = $this->lockPair($id);
+            if (! $delivery->canSuspend() || $order->trashed() || $order->status === Order::CANCELLED) {
+                $this->suspensionInvalid('suspension_unavailable');
+            }
+
+            // Hold only the delivery workflow. Never change order, payment,
+            // receipt, pickup or handover facts, and never emit a payment event.
+            $delivery->forceFill([
+                'suspended_at' => now(),
+                'suspended_by' => $actor->id,
+                'suspension_reason' => $reason,
+            ])->save();
+            $this->event($order, 'delivery_suspended', $actor, OrderDelivery::ACTIVE, 'suspended', $reason);
+
+            return $this->fresh($delivery);
+        }, 3);
+    }
+
+    public function resume(int $id, User $actor, ?string $date = null): OrderDelivery
+    {
+        $actor = $this->suspensionActor($actor);
+        if (! OrderDelivery::supportsManualSuspension()) {
+            $this->suspensionInvalid('suspension_unavailable');
+        }
+
+        return DB::transaction(function () use ($id, $actor, $date) {
+            [$order, $delivery] = $this->lockPair($id);
+            if (! $delivery->canResume() || $order->trashed() || $order->status === Order::CANCELLED) {
+                $this->suspensionInvalid('suspension_not_active');
+            }
+
+            $previousDate = $delivery->delivery_date->toDateString();
+            if ($date !== null && $date !== $previousDate) {
+                $this->allowedDate($date);
+                if ($this->date($date)->lt(CarbonImmutable::now('Asia/Tbilisi')->startOfDay())) {
+                    throw ValidationException::withMessages(['delivery_date' => __('delivery_suspension.errors.resume_date_past')]);
+                }
+            }
+
+            // Clearing the manual hold cannot make an ineligible order ready;
+            // the automatic held state remains until eligibility is restored.
+            $delivery->forceFill([
+                'suspended_at' => null,
+                'suspended_by' => null,
+                'suspension_reason' => null,
+                'is_eligible' => $this->eligible($order),
+                'delivery_date' => $date ?? $previousDate,
+            ])->save();
+            $this->event($order, 'delivery_resumed', $actor, 'suspended', $delivery->is_eligible ? OrderDelivery::ACTIVE : 'held');
+            if ($date !== null && $date !== $previousDate) {
+                $this->event($order, 'delivery_postponed', $actor, $previousDate, $date,
+                    __('delivery.events.date_edited'));
+            }
+
+            return $this->fresh($delivery);
+        }, 3);
+    }
+
     public function markPickedUp(int $id, User $actor): OrderDelivery
     {
         return DB::transaction(function () use ($id, $actor) {
             [$order, $delivery] = $this->lockPair($id);
             $this->deliveryActor($delivery, $actor);
             $this->editable($delivery);
+            $this->notSuspended($delivery);
             if (! $this->eligible($order)) {
                 $this->invalid('delivery', 'not_ready');
             }
@@ -286,6 +359,7 @@ class OrderDeliveryManager
             'delivery' => $delivery->only([
                 'status', 'is_eligible', 'picked_up_at', 'picked_up_by', 'delivered_at', 'delivered_by',
                 'cash_received_at', 'cash_received_by', 'cash_received_amount', 'updated_at',
+                'suspended_at', 'suspended_by', 'suspension_reason',
             ]),
             // An undo and repeat action can share the same second and action fields.
             'event_id' => (int) OrderEvent::where('order_id', $delivery->order_id)
@@ -346,6 +420,7 @@ class OrderDeliveryManager
             }
 
             $this->editable($delivery);
+            $this->notSuspended($delivery);
             $this->pickupRequired($delivery, $actor);
 
             if (! $this->eligible($order)) {
@@ -444,7 +519,11 @@ class OrderDeliveryManager
                 'user_id' => $actor->id, 'type' => 'status', 'from' => $previousStatus,
                 'to' => Order::CANCELLED, 'note' => $reason,
             ]);
-            $delivery->update(['status' => OrderDelivery::CANCELLED, 'is_eligible' => false]);
+            $attributes = ['status' => OrderDelivery::CANCELLED, 'is_eligible' => false];
+            if ($delivery->suspended_at !== null) {
+                $attributes += ['suspended_at' => null, 'suspended_by' => null, 'suspension_reason' => null];
+            }
+            $delivery->update($attributes);
             $this->event($order, 'delivery_cancelled', $actor, OrderDelivery::ACTIVE, OrderDelivery::CANCELLED, $reason);
 
             return $this->fresh($delivery);
@@ -510,6 +589,7 @@ class OrderDeliveryManager
 
     protected function cashDeliveryReady(OrderDelivery $delivery, Order $order, User $actor): void
     {
+        $this->notSuspended($delivery);
         if ($delivery->status !== OrderDelivery::DELIVERED) {
             $this->editable($delivery);
             $this->pickupRequired($delivery, $actor);
@@ -712,6 +792,28 @@ class OrderDeliveryManager
         if (! $delivery->isEditable()) {
             $this->invalid('delivery', 'closed');
         }
+    }
+
+    protected function notSuspended(OrderDelivery $delivery): void
+    {
+        if ($delivery->isManuallySuspended()) {
+            $this->invalid('delivery', 'not_ready');
+        }
+    }
+
+    protected function suspensionActor(User $actor): User
+    {
+        $current = User::find($actor->id);
+        if (! $current?->isStaff()) {
+            throw new AuthorizationException;
+        }
+
+        return $current;
+    }
+
+    protected function suspensionInvalid(string $key): never
+    {
+        throw ValidationException::withMessages(['delivery' => __('delivery_suspension.errors.'.$key)]);
     }
 
     protected function date(string $value): CarbonImmutable

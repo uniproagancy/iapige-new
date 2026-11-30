@@ -10,6 +10,7 @@ use App\Models\PaymentMethod;
 use App\Models\ProductOffer;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Accounting\CourierCashReport;
 use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Delivery\SupplierItemCodes;
 use App\Services\Delivery\SupplierItemIdentity;
@@ -47,6 +48,9 @@ class Index extends Component
        order is still new, delivered or cancelled like any other. */
     #[Url(except: false)]
     public bool $regional = false;
+
+    #[Locked]
+    public bool $cashOnly = false;
 
     #[Locked]
     public int $historyLimit = self::HISTORY_BATCH_SIZE;
@@ -168,6 +172,13 @@ class Index extends Component
         $this->reset('historyLimit');
     }
 
+    public function toggleCashOnly(): void
+    {
+        abort_unless($this->actor()->isAdmin() && ! $this->courierPreview, 403);
+        $this->cashOnly = ! $this->cashOnly;
+        $this->reset('historyLimit');
+    }
+
     public function setStatus(string $status): void
     {
         $user = $this->actor();
@@ -203,6 +214,7 @@ class Index extends Component
 
         return OrderDelivery::query()->visibleTo($user)
             ->when($this->courierPreview, fn (Builder $query) => $query->forCourierBoard())
+            ->when($this->cashOnly && $user->isAdmin() && ! $this->courierPreview, fn (Builder $query) => $query->where('payment', 'cash'))
             ->when($byRegion && $this->regional, fn (Builder $query) => $query->whereHas('order', fn ($order) => $order->where('is_regional', true)))
             ->when(! $this->allDates && $this->validDate($this->date), fn ($q) => $q->whereDate('delivery_date', $this->date))
             ->when($this->operator !== '' && $user->isStaff() && ! $this->courierPreview, fn (Builder $query) => $query
@@ -362,6 +374,25 @@ class Index extends Component
         $this->open('cancel', $delivery);
     }
 
+    public function openSuspend(int $id): void
+    {
+        $this->staff();
+        $delivery = $this->findDelivery($id);
+        abort_unless($delivery->canSuspend(), 422);
+        $this->open('suspend', $delivery);
+    }
+
+    public function openResume(int $id): void
+    {
+        $this->staff();
+        $delivery = $this->findDelivery($id);
+        abort_unless($delivery->canResume(), 422);
+        $this->open('resume', $delivery);
+        $current = $delivery->delivery_date->toDateString();
+        $this->newDate = $current < CarbonImmutable::today('Asia/Tbilisi')->toDateString()
+            ? $this->manager()->nextDate() : $current;
+    }
+
     public function restoreOrder(int $id): void
     {
         $user = $this->staff();
@@ -448,7 +479,7 @@ class Index extends Component
     {
         $user = $this->actor();
         abort_if($this->courierPreview, 403);
-        abort_unless($this->activeId && in_array($this->modal, ['postpone', 'comment', 'cancel', 'picked-up', 'delivered', 'cash-delivered', 'cash-received'], true), 422);
+        abort_unless($this->activeId && in_array($this->modal, ['postpone', 'comment', 'cancel', 'suspend', 'resume', 'picked-up', 'delivered', 'cash-delivered', 'cash-received'], true), 422);
         $delivery = $this->findDelivery($this->activeId);
         abort_if($this->modal === 'cash-received' && $delivery->status !== OrderDelivery::DELIVERED, 422);
         if (in_array($this->modal, ['delivered', 'cash-delivered'], true) && ! $delivery->isPickedUp()) {
@@ -466,17 +497,37 @@ class Index extends Component
             $this->status = 'all';
         } else {
             $this->staff();
-            $this->validate(['reason' => 'required|string|min:2|max:2000']);
-            if ($this->modal === 'postpone') {
+            if ($this->modal === 'suspend') {
+                $this->reason = trim($this->reason);
+                $this->validate(['reason' => 'required|string|max:2000'], [], ['reason' => __('delivery_suspension.reason')]);
+                $this->manager()->suspend($this->activeId, $this->reason, $user);
+                $this->status = 'held';
+                $this->reset('historyLimit');
+                $this->saved(__('delivery_suspension.suspended_message'));
+                return;
+            } elseif ($this->modal === 'resume') {
+                $this->validate(['newDate' => 'required|date_format:Y-m-d'], [], ['newDate' => __('delivery_suspension.resume_date')]);
+                $delivery = $this->manager()->resume($this->activeId, $user, $this->newDate);
+                if (! $this->allDates) {
+                    $this->date = $delivery->delivery_date->toDateString();
+                }
+                $this->status = $delivery->isHeld() ? 'held' : 'active';
+                $this->reset('historyLimit');
+                $this->saved(__($delivery->isHeld() ? 'delivery_suspension.resumed_still_held' : 'delivery_suspension.resumed_message'));
+                return;
+            } elseif ($this->modal === 'postpone') {
+                $this->validate(['reason' => 'required|string|min:2|max:2000']);
                 $this->validate(['newDate' => 'required|date_format:Y-m-d']);
                 $delivery = $this->manager()->postpone($this->activeId, $this->newDate, $this->reason, $user);
                 $this->date = $delivery->delivery_date->toDateString();
                 $this->allDates = false;
                 $this->status = 'active';
             } elseif ($this->modal === 'cancel') {
+                $this->validate(['reason' => 'required|string|min:2|max:2000']);
                 $this->manager()->cancel($this->activeId, $this->reason, $user);
                 $this->status = 'all';
             } else {
+                $this->validate(['reason' => 'required|string|min:2|max:2000']);
                 $this->manager()->addComment($this->activeId, $this->reason, $user);
             }
         }
@@ -513,16 +564,17 @@ class Index extends Component
         $this->reset(['form', 'itemForms', 'nativeSkuForms', 'nativeSkuHashes', 'nativeSkuSavedItemId', 'reason', 'newDate', 'correctionTarget']);
     }
 
-    protected function saved(): void
+    protected function saved(?string $message = null): void
     {
         $this->closeModal();
-        $this->dispatch('toast', message: __('delivery.saved'));
+        $this->dispatch('toast', message: $message ?? __('delivery.saved'));
     }
 
     public function render()
     {
         $user = $this->actor();
         $isStaff = $user->isStaff() && ! $this->courierPreview;
+        $isOwner = $user->isAdmin() && ! $this->courierPreview;
         if (! in_array($this->status, ['active', 'held', 'delivered', 'cancelled', 'all'], true)
             || ($this->status === 'held' && ! $isStaff)) {
             $this->status = 'all';
@@ -548,7 +600,9 @@ class Index extends Component
             ->when($this->status === 'held', fn (Builder $query) => $query->held())
             ->when($this->status === 'active', fn (Builder $query) => $query->where('status', OrderDelivery::ACTIVE)
                 ->whereNotIn('id', OrderDelivery::query()->held()->select('id')))
-            ->when(in_array($this->status, ['delivered', 'cancelled'], true), fn (Builder $query) => $query->where('status', $this->status))
+            ->when(in_array($this->status, ['delivered', 'cancelled'], true), fn (Builder $query) => $query->where('status', $this->status));
+        $cashTotals = $isOwner && $this->cashOnly ? app(CourierCashReport::class)->totals($query, $user) : null;
+        $deliveries = $query
             ->with([
                 'items', 'courier:id,name', 'order.completedBy.user:id,name',
                 'order.events' => fn ($events) => $events->where('type', 'delivery_comment')
@@ -556,8 +610,9 @@ class Index extends Component
             ])
             ->orderBy(OrderDeliveryItem::select('supplier_name')->whereColumn('order_delivery_id', 'order_deliveries.id')->where('is_active', true)->orderBy('supplier_name')->limit(1))
             ->orderBy('delivery_date')
-            ->orderBy('id');
-        $deliveries = $query->when($this->allDates, fn (Builder $query) => $query->limit($this->historyLimit))->get();
+            ->orderBy('id')
+            ->when($this->allDates, fn (Builder $query) => $query->limit($this->historyLimit))
+            ->get();
         $matchingCount = (int) ($this->status === 'all' ? $counts->sum() : ($counts[$this->status] ?? 0));
         $groups = [];
         foreach ($deliveries as $delivery) {
@@ -594,9 +649,10 @@ class Index extends Component
         return view('livewire.admin.deliveries.index', [
             'deliveries' => $deliveries, 'groups' => $groups, 'counts' => $counts, 'regionalCount' => $regionalCount,
             'matchingCount' => $matchingCount,
+            'cashTotals' => $cashTotals,
             'hasMoreHistory' => $this->allDates && $deliveries->count() < $matchingCount,
             'selectedDelivery' => $selected, 'events' => $events,
-            'isStaff' => $isStaff, 'isOwner' => $user->isAdmin() && ! $this->courierPreview,
+            'isStaff' => $isStaff, 'isOwner' => $isOwner,
             'isPreview' => $this->courierPreview,
             'weekdays' => $this->manager()->weekdays(),
             'suppliers' => $isStaff ? Supplier::orderBy('name')->get(['id', 'name']) : collect(),

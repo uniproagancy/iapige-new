@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'current_campaigns' => 'Here are our current promotion pages:',
+    'no_campaigns' => 'There are no active named promotion campaigns at the moment. You can check individual discounted products on our offers page.',
+    'no_promotion_matches' => 'I couldn’t find a current promotional item matching those requirements. Let me know which preference can be adjusted, and I can look for other options.',
+    'previous_price' => 'was :price',
+    'no_verified_discount' => 'No current price reduction is shown for this product.',
     'available' => 'Online installment options: :methods. Checkout shows the methods available for your purchase. The bank will show the term, monthly payment and final conditions when you apply.',
     'unavailable' => 'An operator can check the online installment options for you.',
     'ask_product' => 'What product are you looking for? Tell me the category, what you will use it for, or your budget.',

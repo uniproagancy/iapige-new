@@ -94,9 +94,7 @@ class Index extends Component
                         ['%'.$digits.'%'],
                     )));
             })
-            ->when($this->status === self::DONE, fn ($q) => $q
-                ->where('status', Order::COMPLETED)
-                ->where('is_paid', true))
+            ->when($this->status === self::DONE, fn ($q) => $this->doneOrders($q))
             ->when($this->status === self::HELD, fn ($q) => $this->heldOrders($q))
             /* Somebody searching for a number wants that order, finished or
                not; the archive is only kept out of the open list. */
@@ -120,12 +118,22 @@ class Index extends Component
     }
 
     /* Everything not yet finished: what is still open, and what was sold but
-       not yet paid for. */
+       not yet paid for, plus any temporarily held delivery. */
     protected function inHand($query)
     {
         return $query->where(fn ($open) => $open
             ->whereNotIn('status', self::ARCHIVED)
-            ->orWhere(fn ($unpaid) => $unpaid->where('status', Order::COMPLETED)->where('is_paid', false)));
+            ->orWhere(fn ($unpaid) => $unpaid->where('status', Order::COMPLETED)->where('is_paid', false))
+            ->orWhere(fn ($held) => $this->heldOrders($held)));
+    }
+
+    /* A paid, completed order on a delivery hold still needs attention.
+       The same predicate drives both the chip count and its filtered list. */
+    protected function doneOrders($query)
+    {
+        return $query->where('status', Order::COMPLETED)
+            ->where('is_paid', true)
+            ->whereNotIn('orders.id', OrderDelivery::query()->held()->select('order_id'));
     }
 
     protected function heldOrders($query)
@@ -156,7 +164,7 @@ class Index extends Component
                 ]))
                 ->pluck('id')
                 ->flip(),
-            'done' => Order::where('status', Order::COMPLETED)->where('is_paid', true)->count(),
+            'done' => $this->doneOrders(Order::query())->count(),
             'inHand' => $this->inHand(Order::query())->count(),
         ])->layout('layouts.admin', ['title' => __('admin.orders')]);
     }

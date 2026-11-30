@@ -2,10 +2,10 @@
 
 namespace App\Services\Payments;
 
-use App\Models\Order;
 use App\Models\CallbackRequest;
-use App\Models\PaymentTransaction;
+use App\Models\Order;
 use App\Models\PaymentMethod;
+use App\Models\PaymentTransaction;
 use App\Models\QuickPaymentStart;
 use App\Services\Facebook\Pixel;
 use App\Services\Payments\Drivers\BogCard;
@@ -61,8 +61,7 @@ class PaymentManager
         }
 
         $options = $this->normalOptions($driver, $options);
-        $amount = round((float) $order->total * ($driver === 'bog-installment' && $options['type'] === BogInstallment::STANDARD
-            ? 1 + (float) config('bog.installment.handling_fee', 0.05) : 1), 2);
+        $amount = round((float) $order->total * ($driver === 'bog-installment' ? 1 + BogInstallment::fee($options['type']) : 1), 2);
         $hash = hash('sha256', json_encode([$driver, round((float) $order->total, 2), $amount, $options], JSON_THROW_ON_ERROR));
 
         $claim = DB::transaction(function () use ($order, $driver, $options, $amount, $hash) {
@@ -95,6 +94,7 @@ class PaymentManager
                 }
                 if ($transaction && in_array($transaction->status, [PaymentTransaction::FAILED, PaymentTransaction::CANCELLED], true)) {
                     $attempt->update(['status' => 'failed']);
+
                     continue;
                 }
                 if ($transaction && $transaction->status === PaymentTransaction::PENDING

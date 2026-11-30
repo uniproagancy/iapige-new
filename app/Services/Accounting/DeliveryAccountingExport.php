@@ -56,23 +56,24 @@ class DeliveryAccountingExport
         $sheet->getStyle('A3:D3')->getAlignment()->setWrapText(true);
         $sheet->getRowDimension(3)->setRowHeight(32);
         $row = 5;
-        $ordersByDate = $data['orders']->groupBy('delivery_date');
+        $ordersByDate = $data['orders']
+            ->filter(fn (array $order) => in_array($order['status'], ['active', 'delivered'], true))
+            ->groupBy('delivery_date');
         $period = ['sales' => [], 'cost' => [], 'expenses' => [], 'profit' => []];
         foreach (CarbonPeriod::create($data['from'], $data['to']) as $date) {
             $key = $date->toDateString();
             $this->heading($sheet, $row++, __('accounting.export.day_title', ['date' => $date->format('d.m.Y')]), 'FFFF7900', 13);
             $daySales = [];
             $dayCosts = [];
+            $supplierGroup = null;
             foreach ($ordersByDate->get($key, collect())->values() as $index => $order) {
-                $eligible = in_array($order['status'], ['active', 'delivered'], true);
-                $this->heading($sheet, $row++, __('accounting.export.order_title', ['number' => $index + 1, 'order' => $order['order_number']]).' · '.__('delivery.'.$order['status']), $eligible ? 'FFE8EDF4' : 'FFF1E6F8', 11, 'FF283046');
+                if ($supplierGroup !== $order['supplier_group']) {
+                    $supplierGroup = $order['supplier_group'];
+                    $this->heading($sheet, $row++, __('accounting.export.supplier').': '.$supplierGroup, 'FF505C74', 12);
+                }
+                $this->heading($sheet, $row++, __('accounting.export.order_title', ['number' => $index + 1, 'order' => $order['order_number']]).' · '.__('delivery.'.$order['status']), 'FFE8EDF4', 11, 'FF283046');
                 $this->detail($sheet, $row++, __('accounting.export.customer'), $order['customer_name']);
                 $this->detail($sheet, $row++, __('accounting.export.phone'), $order['phone']);
-                if (! $eligible) {
-                    $this->mergedText($sheet, 'A'.$row.':D'.$row, __('accounting.export.excluded'));
-                    $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setSize(10)->getColor()->setARGB('FF8A549D');
-                    $sheet->getRowDimension($row++)->setRowHeight(26);
-                }
                 $lines = $order['lines']->isEmpty() ? collect([null]) : $order['lines'];
                 if ($lines->count() === 1) {
                     [$sale, $cost, $profit] = $this->singleOrder($book, $sheet, $order, $lines->first(), $row);
@@ -122,10 +123,8 @@ class DeliveryAccountingExport
                 foreach (['SALE' => $sale, 'COST' => $cost, 'PROFIT' => $profit] as $suffix => $cell) {
                     $this->name($book, $sheet, 'ORDER_'.$order['delivery_id'].'_'.$suffix, $cell);
                 }
-                if ($eligible) {
-                    $daySales[] = $sale;
-                    $dayCosts[] = $cost;
-                }
+                $daySales[] = $sale;
+                $dayCosts[] = $cost;
                 $row += 2;
             }
             $this->heading($sheet, $row++, __('accounting.export.day_summary', ['date' => $date->format('d.m.Y')]), 'FF283046', 12);

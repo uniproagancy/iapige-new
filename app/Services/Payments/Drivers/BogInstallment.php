@@ -20,6 +20,15 @@ class BogInstallment implements PaymentDriver
 
     public const ZERO = 'ZERO';
 
+    /* One rate per product, read here so the calculator, the application and
+       the duplicate check can never ask the bank for different amounts. */
+    public static function fee(string $type): float
+    {
+        return max(0.0, (float) ($type === self::ZERO
+            ? config('bog.installment.split_fee', 0.05)
+            : config('bog.installment.handling_fee', 0.05)));
+    }
+
     public function start(Order $order, array $options = []): PaymentTransaction
     {
         $months = (int) ($options['months'] ?? 12);
@@ -29,7 +38,7 @@ class BogInstallment implements PaymentDriver
             throw new RuntimeException("Implausible instalment term: {$months} months.");
         }
 
-        $fee = $type === self::STANDARD ? (float) config('bog.installment.handling_fee', 0.05) : 0.0;
+        $fee = self::fee($type);
         $amount = round((float) $order->total * (1 + $fee), 2);
 
         $payload = $this->payload($order, $months, $type, $fee, $amount);

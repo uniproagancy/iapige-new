@@ -28,6 +28,8 @@ class Index extends Component
     #[Url(except: '')]
     public string $operator = '';
 
+    public string $customer = '';
+
     #[Locked]
     public string $appliedFrom = '';
 
@@ -36,6 +38,9 @@ class Index extends Component
 
     #[Locked]
     public string $appliedOperator = '';
+
+    #[Locked]
+    public string $appliedCustomer = '';
 
     public function mount(): void
     {
@@ -67,10 +72,11 @@ class Index extends Component
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'operator' => ['nullable', 'integer', 'min:0', 'regex:/\A(?:0|[1-9][0-9]*)\z/'],
+            'customer' => ['nullable', 'string', 'max:120'],
         ]);
         if ($this->operator !== '' && $this->operator !== '0') {
             $recorded = User::whereKey((int) $this->operator)->exists()
-                || OrderEvent::where('type', 'status')->where('to', Order::COMPLETED)
+                || OrderEvent::where('type', 'status')->whereIn('to', [Order::COMPLETED, Order::CANCELLED])
                     ->where('user_id', (int) $this->operator)->exists();
             if (! $recorded) {
                 throw ValidationException::withMessages(['operator' => __('operator_sales.invalid_operator')]);
@@ -93,6 +99,7 @@ class Index extends Component
         $this->appliedFrom = $this->from;
         $this->appliedTo = $this->to;
         $this->appliedOperator = $this->operator;
+        $this->appliedCustomer = trim($this->customer);
     }
 
     protected function useCurrentMonth(): void
@@ -101,6 +108,7 @@ class Index extends Component
         $this->from = $this->appliedFrom = $today->startOfMonth()->toDateString();
         $this->to = $this->appliedTo = $today->endOfMonth()->toDateString();
         $this->operator = $this->appliedOperator = '';
+        $this->customer = $this->appliedCustomer = '';
     }
 
     public function resetFilters(): void
@@ -128,7 +136,7 @@ class Index extends Component
         }
         $operatorId = $this->appliedOperator === '' ? null : (int) $this->appliedOperator;
         $report = app(OperatorSalesReport::class);
-        $data = $report->build($this->appliedFrom, $this->appliedTo, $operatorId);
+        $data = $report->build($this->appliedFrom, $this->appliedTo, $operatorId, $this->appliedCustomer);
         $operators = $data['operators']->keyBy(fn ($row) => (string) ($row->operator_id ?? 0));
         foreach (User::withRole(User::OPERATOR)->orderBy('name')->get(['id', 'name']) as $user) {
             if (! $operators->has((string) $user->id)) {
@@ -137,7 +145,7 @@ class Index extends Component
                 ]);
             }
         }
-        $orders = $report->query($this->appliedFrom, $this->appliedTo, $operatorId)->paginate(25);
+        $orders = $report->query($this->appliedFrom, $this->appliedTo, $operatorId, $this->appliedCustomer)->paginate(25);
 
         return view('livewire.admin.operator-sales.index', [
             'summary' => $data['summary'],

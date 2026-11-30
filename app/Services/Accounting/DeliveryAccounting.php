@@ -4,9 +4,11 @@ namespace App\Services\Accounting;
 
 use App\Models\Order;
 use App\Models\OrderDelivery;
+use App\Models\OrderDeliveryItem;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -23,24 +25,38 @@ class DeliveryAccounting
         return DB::transaction(function () use ($from, $to, $actor) {
             $deliveries = OrderDelivery::query()->visibleTo($actor)
                 ->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to)
-                ->with(['order', 'items'])->orderBy('delivery_date')->orderBy('id')->get();
-            $orders = collect();
-            $lines = collect();
+                ->whereHas('order', fn (Builder $order) => $order->where('status', '!=', Order::CANCELLED))
+                ->where(fn (Builder $query) => $query->where(fn (Builder $ready) => $ready->ready())
+                    ->orWhere('status', OrderDelivery::DELIVERED))
+                ->with(['order', 'items'])
+                ->orderBy('delivery_date')
+                ->orderBy(OrderDeliveryItem::select('supplier_name')->whereColumn('order_delivery_id', 'order_deliveries.id')->where('is_active', true)->orderBy('supplier_name')->limit(1))
+                ->orderBy('id')->get();
+            $groupsByDate = [];
             $days = [];
             $totals = $this->emptyTotals();
             foreach ($deliveries as $delivery) {
                 $date = $delivery->delivery_date->toDateString();
-                $state = $delivery->status === OrderDelivery::CANCELLED || $delivery->order->status === Order::CANCELLED
-                    ? 'cancelled' : ($delivery->isHeld() ? 'held' : $delivery->status);
+                $state = $delivery->status;
+                // Match the delivery board without splitting an order between suppliers.
+                $items = $delivery->items->sortBy(fn ($item) => mb_strtolower($item->supplier_name.'|'.$item->warehouse));
+                $supplierNames = $items->map(fn ($item) => trim((string) $item->supplier_name))->unique();
+                $supplier = $supplierNames->first() ?? '';
+                $group = match (true) {
+                    $supplierNames->count() > 1 => __('delivery.multi_supplier'),
+                    $supplier === '' => __('delivery.unassigned_supplier'),
+                    default => $supplier,
+                };
                 $order = [
                     'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
                     'order_number' => $delivery->order->number, 'delivery_date' => $date, 'status' => $state,
+                    'supplier_group' => $group,
                     'customer_name' => $delivery->name, 'phone' => $delivery->phone, 'address' => $delivery->address,
                     'payment' => $delivery->payment, 'shipping_cents' => $this->cents($delivery->shipping),
                     'total_cents' => $this->cents($delivery->total), 'product_revenue_cents' => $this->cents($delivery->subtotal),
                     'lines' => collect(),
                 ];
-                foreach ($delivery->items as $item) {
+                foreach ($items as $item) {
                     $line = [
                         'item_id' => $item->id, 'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
                         'order_number' => $order['order_number'], 'delivery_date' => $date, 'status' => $state,
@@ -49,13 +65,22 @@ class DeliveryAccounting
                         'qty' => $item->qty, 'unit_sale_cents' => $this->cents($item->price), 'sale_cents' => $this->cents($item->sum),
                     ];
                     $order['lines']->push($line);
-                    $lines->push($line);
                 }
-                $orders->push($order);
+                $groupsByDate[$date][$group][] = $order;
                 $days[$date] ??= $this->emptyTotals();
                 $this->addOrder($totals, $order);
                 $this->addOrder($days[$date], $order);
             }
+            $orders = collect();
+            foreach ($groupsByDate as $groups) {
+                uksort($groups, fn ($a, $b) => strnatcasecmp($a, $b));
+                foreach ($groups as $entries) {
+                    foreach ($entries as $order) {
+                        $orders->push($order);
+                    }
+                }
+            }
+            $lines = $orders->flatMap(fn (array $order) => $order['lines'])->values();
             ksort($days);
 
             return compact('from', 'to', 'orders', 'lines', 'totals', 'days');

@@ -7,6 +7,7 @@ use App\Models\SalesChatMessage;
 use App\Services\SalesChat\SalesAssistant;
 use App\Services\SalesChat\SalesCatalog;
 use App\Services\SalesChat\SalesChatContact;
+use App\Services\SalesChat\SalesPromotions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,13 @@ class SalesChatController extends Controller
             'client_message_id' => ['required', 'uuid'],
             'product_slug' => ['nullable', 'string', 'max:190', 'regex:/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/uD'],
             'category_slug' => ['nullable', 'string', 'max:190', 'regex:/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/uD'],
+            'promotion_slug' => ['nullable', 'string', 'max:190', 'regex:/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/uD'],
+            'page_filters' => ['sometimes', 'array', 'max:12'],
+            'page_filters.*' => ['array:attribute,value'],
+            'page_filters.*.attribute' => ['required', 'string', 'max:100', 'regex:/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/uD'],
+            'page_filters.*.value' => ['required', 'string', 'max:120', 'regex:/^[\p{L}\p{N}][\p{L}\p{N}._~-]*$/uD'],
+            'page_max' => ['nullable', 'integer', 'min:1', 'max:10000000'],
+            'page_subcategory' => ['nullable', 'integer', 'min:1'],
         ]);
         $conversation = $this->conversation($request);
         $phone = $contact->phoneIn($input['message']);
@@ -96,10 +104,12 @@ class SalesChatController extends Controller
                 ->latest('id')->limit(10)->get(['role', 'body', 'cards'])->reverse()->values()
                 ->map(function (SalesChatMessage $message): array {
                     $turn = ['role' => $message->role, 'body' => $this->redact($message->redactedBody())];
-                    foreach (['product' => 'products', 'category' => 'categories'] as $type => $field) {
+                    foreach (['product' => 'products', 'category' => 'categories', 'promotion' => 'promotions'] as $type => $field) {
                         $cards = collect($message->cards)->where('type', $type)
                             ->filter(fn ($card) => is_int($card['id'] ?? null) && is_string($card['name'] ?? null))
-                            ->map(fn (array $card): array => ['id' => $card['id'], 'name' => $card['name']])
+                            ->map(fn (array $card): array => ['id' => $card['id'], 'name' => $card['name']] + (
+                                $type === 'promotion' && is_string($card['slug'] ?? null) ? ['slug' => $card['slug']] : []
+                            ))
                             ->take(5)->values()->all();
                         if ($cards !== []) {
                             $turn[$field] = $cards;
@@ -113,6 +123,11 @@ class SalesChatController extends Controller
                 $input['product_slug'] ?? null,
                 $input['category_slug'] ?? null,
                 $conversation->callback_request_id !== null,
+                $input['promotion_slug'] ?? null,
+                app(SalesPromotions::class),
+                $input['page_filters'] ?? [],
+                isset($input['page_max']) ? (int) $input['page_max'] : null,
+                isset($input['page_subcategory']) ? (int) $input['page_subcategory'] : null,
             );
             DB::transaction(function () use ($conversation, $visitor, $answer): void {
                 $chat = SalesChatConversation::lockForUpdate()->findOrFail($conversation->id);

@@ -55,7 +55,7 @@ trait SendsToBank
         }
 
         $zero = $method->installment_type === BogInstallment::ZERO;
-        $fee = $zero ? 0.0 : (float) config('bog.installment.handling_fee', 0.05);
+        $fee = BogInstallment::fee($zero ? BogInstallment::ZERO : BogInstallment::STANDARD);
 
         $this->dispatch($zero ? 'bog:installment-part' : 'bog:installment',
             amount: round((float) $order->total * (1 + $fee), 2),

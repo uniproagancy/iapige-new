@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
 
 class OrderDelivery extends Model
 {
@@ -22,6 +23,7 @@ class OrderDelivery extends Model
         'delivered_at', 'delivered_by',
         'picked_up_at', 'picked_up_by',
         'cash_received_at', 'cash_received_by', 'cash_received_amount',
+        'suspended_at', 'suspended_by', 'suspension_reason',
     ];
 
     protected function casts(): array
@@ -38,6 +40,7 @@ class OrderDelivery extends Model
             'picked_up_at' => 'datetime',
             'cash_received_at' => 'datetime',
             'cash_received_amount' => 'decimal:2',
+            'suspended_at' => 'datetime',
         ];
     }
 
@@ -76,6 +79,11 @@ class OrderDelivery extends Model
         return $this->belongsTo(User::class, 'cash_received_by');
     }
 
+    public function suspendedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'suspended_by');
+    }
+
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
         $query->whereHas('order', fn (Builder $order) => $order->withoutTrashed());
@@ -93,12 +101,16 @@ class OrderDelivery extends Model
     {
         return $query->where(function (Builder $delivery) {
             $delivery->whereIn('status', [self::DELIVERED, self::CANCELLED])
-                ->orWhere(function (Builder $active) {
-                    $active->where('status', self::ACTIVE)
-                        ->where('is_eligible', true)
-                        ->whereHas('order', fn (Builder $order) => $order->where('status', Order::COMPLETED));
-                });
+                ->orWhere(fn (Builder $active) => $active->ready());
         });
+    }
+
+    public function scopeReady(Builder $query): Builder
+    {
+        return $query->where('status', self::ACTIVE)
+            ->when(self::supportsManualSuspension(), fn (Builder $delivery) => $delivery->whereNull('suspended_at'))
+            ->where('is_eligible', true)
+            ->whereHas('order', fn (Builder $order) => $order->withoutTrashed()->where('status', Order::COMPLETED));
     }
 
     public function scopeHeld(Builder $query): Builder
@@ -107,6 +119,7 @@ class OrderDelivery extends Model
             ->whereHas('order', fn (Builder $order) => $order->withoutTrashed()->where('status', '!=', Order::CANCELLED))
             ->where(function (Builder $delivery) {
                 $delivery->where('is_eligible', false)
+                    ->when(self::supportsManualSuspension(), fn (Builder $query) => $query->orWhereNotNull('suspended_at'))
                     ->orWhereHas('order', fn (Builder $order) => $order->where('status', '!=', Order::COMPLETED));
             });
     }
@@ -120,7 +133,34 @@ class OrderDelivery extends Model
 
         return $order !== null && ! $order->trashed()
             && $order->status !== Order::CANCELLED
-            && (! $this->is_eligible || $order->status !== Order::COMPLETED);
+            && ($this->isManuallySuspended() || ! $this->is_eligible || $order->status !== Order::COMPLETED);
+    }
+
+    public function isManuallySuspended(): bool
+    {
+        return $this->status === self::ACTIVE && $this->suspended_at !== null;
+    }
+
+    public static function supportsManualSuspension(): bool
+    {
+        return Schema::hasColumns('order_deliveries', ['suspended_at', 'suspended_by', 'suspension_reason']);
+    }
+
+    private function suspensionOpen(): bool
+    {
+        $order = $this->order;
+
+        return $this->isEditable() && $order !== null && ! $order->trashed() && $order->status !== Order::CANCELLED;
+    }
+
+    public function canSuspend(): bool
+    {
+        return $this->suspensionOpen() && ! $this->isManuallySuspended();
+    }
+
+    public function canResume(): bool
+    {
+        return $this->suspensionOpen() && $this->isManuallySuspended();
     }
 
     public function isEditable(): bool
@@ -130,12 +170,12 @@ class OrderDelivery extends Model
 
     public function canDeliver(): bool
     {
-        return $this->isEditable() && $this->is_eligible;
+        return $this->isEditable() && ! $this->isManuallySuspended() && $this->is_eligible;
     }
 
     public function requiresCashReceipt(): bool
     {
-        return in_array($this->status, [self::ACTIVE, self::DELIVERED], true) && $this->is_eligible
+        return in_array($this->status, [self::ACTIVE, self::DELIVERED], true) && ! $this->isManuallySuspended() && $this->is_eligible
             && $this->payment === 'cash' && ! $this->hasCashReceipt();
     }
 
@@ -157,7 +197,7 @@ class OrderDelivery extends Model
     public function canCorrectActions(): bool
     {
         return $this->status === self::DELIVERED
-            || ($this->status === self::ACTIVE && $this->isPickedUp());
+            || ($this->status === self::ACTIVE && ! $this->isManuallySuspended() && $this->isPickedUp());
     }
 
     public function amountDue(): ?string

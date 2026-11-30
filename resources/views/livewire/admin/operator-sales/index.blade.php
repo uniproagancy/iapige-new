@@ -12,7 +12,7 @@
         .operator-sales .os-heading p{font-size:13px;color:var(--os-muted);margin:0;line-height:1.6}
         .operator-sales .os-owner{font-size:11px;white-space:nowrap;color:#ffb778;background:#ff79001a;border:1px solid #ff790044;border-radius:7px;padding:7px 10px}
         .operator-sales .os-panel{background:#283046;border:1px solid var(--os-border);border-radius:14px;margin-bottom:20px;overflow:hidden}
-        .operator-sales .os-filters{display:grid;grid-template-columns:minmax(160px,1fr) minmax(160px,1fr) minmax(180px,1.2fr) auto;gap:14px;padding:18px;align-items:end}
+        .operator-sales .os-filters{display:grid;grid-template-columns:repeat(2,minmax(130px,1fr)) minmax(165px,1.1fr) minmax(200px,1.3fr) auto;gap:14px;padding:18px;align-items:end}
         .operator-sales label{display:block;font-size:12px;color:var(--os-muted);margin-bottom:7px}
         .operator-sales .form-control,.operator-sales .form-select{min-height:42px}
         .operator-sales .os-filter-actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -51,7 +51,7 @@
         .operator-sales .os-pagination nav{margin:0}.operator-sales .os-pagination .pagination{margin-bottom:0}
         .operator-sales .os-empty{text-align:center;color:var(--os-muted);padding:35px 20px}
         @media(max-width:1100px){.operator-sales .os-filters{grid-template-columns:1fr 1fr}.operator-sales .os-stats{grid-template-columns:1fr 1fr}.operator-sales .os-stat-label{min-height:0}}
-        @media(max-width:575px){.operator-sales .os-heading{flex-wrap:wrap}.operator-sales .os-filters{padding:14px;gap:12px}.operator-sales .os-filters>div:nth-child(3),.operator-sales .os-filter-actions{grid-column:1/-1}.operator-sales .os-filter-actions .btn{flex:1}.operator-sales .os-stats{gap:10px}.operator-sales .os-stat{padding:14px 12px}.operator-sales .os-stat strong{font-size:20px}.operator-sales .os-stat-label{font-size:11px}.operator-sales .os-panel-title{padding:15px}.operator-sales th,.operator-sales td{padding:12px}.operator-sales .os-note{padding:0 14px 15px}}
+        @media(max-width:575px){.operator-sales .os-heading{flex-wrap:wrap}.operator-sales .os-filters{padding:14px;gap:12px}.operator-sales .os-filters>div:nth-child(3),.operator-sales .os-filters>div:nth-child(4),.operator-sales .os-filter-actions{grid-column:1/-1}.operator-sales .os-filter-actions .btn{flex:1}.operator-sales .os-stats{gap:10px}.operator-sales .os-stat{padding:14px 12px}.operator-sales .os-stat strong{font-size:20px}.operator-sales .os-stat-label{font-size:11px}.operator-sales .os-panel-title{padding:15px}.operator-sales th,.operator-sales td{padding:12px}.operator-sales .os-note{padding:0 14px 15px}}
     </style>
 
     <div class="os-heading">
@@ -91,13 +91,18 @@
                     </select>
                     @error('operator')<small class="text-danger">{{ __('operator_sales.invalid_operator') }}</small>@enderror
                 </div>
+                <div>
+                    <label for="sales-customer">{{ __('operator_sales.customer_search') }}</label>
+                    <input id="sales-customer" type="search" class="form-control" wire:model="customer" maxlength="120">
+                    @error('customer')<small class="text-danger">{{ __('operator_sales.invalid_customer') }}</small>@enderror
+                </div>
                 <div class="os-filter-actions">
                     <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">{{ __('operator_sales.apply') }}</button>
                     <button type="button" class="btn btn-outline-secondary" wire:click="resetFilters">{{ __('operator_sales.this_month') }}</button>
                 </div>
             </div>
         </form>
-        <div class="os-note">{{ __('operator_sales.period_note') }}<br>{{ __('operator_sales.from') }}: <strong>{{ $appliedFrom }}</strong> · {{ __('operator_sales.to') }}: <strong>{{ $appliedTo }}</strong></div>
+        <div class="os-note">{{ __('operator_sales.period_note') }}<br>{{ __('operator_sales.from') }}: <strong>{{ $appliedFrom }}</strong> · {{ __('operator_sales.to') }}: <strong>{{ $appliedTo }}</strong>@if($appliedCustomer !== '') · {{ __('operator_sales.customer') }}: <strong>{{ $appliedCustomer }}</strong>@endif</div>
     </div>
 
     <div class="os-stats">
@@ -108,8 +113,9 @@
         </div>
         <div class="os-stat is-cancelled">
             <div class="os-stat-label">{{ __('operator_sales.cancelled') }}</div>
-            <strong>{{ $totals['cancelled_products_cents'] > 0 ? '−' : '' }}{{ $amount($totals['cancelled_products_cents']) }}</strong>
-            <small>{{ __('operator_sales.cancelled_count', ['count' => $totals['paid_cancelled_count']]) }}</small>
+            <strong>{{ $amount($totals['all_cancelled_products_cents']) }}</strong>
+            <small>{{ __('operator_sales.cancelled_count', ['count' => $totals['cancelled_count']]) }}</small>
+            <small>{{ __('operator_sales.deducted', ['amount' => ($totals['cancelled_products_cents'] > 0 ? '−' : '').$amount($totals['cancelled_products_cents'])]) }}</small>
         </div>
         <div class="os-stat is-net">
             <div class="os-stat-label">{{ __('operator_sales.net') }}</div>
@@ -146,7 +152,11 @@
                         <td><button type="button" class="os-operator-link" wire:click="selectOperator('{{ $row->operator_id ?? 0 }}')">{{ $operatorName($row->operator_name, $row->operator_id) }}</button></td>
                         <td class="os-number">{{ $row->orders_count }}</td>
                         <td class="os-number">{{ $amount($row->gross_products_cents) }}</td>
-                        <td class="os-number text-danger">{{ $row->cancelled_products_cents > 0 ? '−' : '' }}{{ $amount($row->cancelled_products_cents) }}</td>
+                        <td class="os-number text-danger">
+                            {{ $amount($row->all_cancelled_products_cents) }}
+                            <div class="os-muted">{{ __('operator_sales.cancelled_count', ['count' => $row->cancelled_count]) }}</div>
+                            <div class="os-muted">{{ __('operator_sales.deducted', ['amount' => ($row->cancelled_products_cents > 0 ? '−' : '').$amount($row->cancelled_products_cents)]) }}</div>
+                        </td>
                         <td class="os-number">{{ $amount($row->net_products_cents) }}</td>
                         <td class="os-number text-success"><strong>{{ $amount($row->commission_cents) }}</strong></td>
                     </tr>
@@ -159,7 +169,11 @@
                         <td>{{ __('operator_sales.total') }}</td>
                         <td class="os-number">{{ $totals['orders_count'] }}</td>
                         <td class="os-number">{{ $amount($totals['gross_products_cents']) }}</td>
-                        <td class="os-number text-danger">{{ $totals['cancelled_products_cents'] > 0 ? '−' : '' }}{{ $amount($totals['cancelled_products_cents']) }}</td>
+                        <td class="os-number text-danger">
+                            {{ $amount($totals['all_cancelled_products_cents']) }}
+                            <div class="os-muted">{{ __('operator_sales.cancelled_count', ['count' => $totals['cancelled_count']]) }}</div>
+                            <div class="os-muted">{{ __('operator_sales.deducted', ['amount' => ($totals['cancelled_products_cents'] > 0 ? '−' : '').$amount($totals['cancelled_products_cents'])]) }}</div>
+                        </td>
                         <td class="os-number">{{ $amount($totals['net_products_cents']) }}</td>
                         <td class="os-number text-success">{{ $amount($totals['commission_cents']) }}</td>
                     </tr></tfoot>
@@ -209,6 +223,8 @@
                         <td><div class="os-status">
                             @if($order->is_cancelled)
                                 <span class="os-badge os-badge-danger">{{ __('operator_sales.cancelled_status') }}</span>
+                             @elseif($order->is_delivery_suspended)
+                                 <span class="os-badge os-badge-warning">{{ __('operator_sales.suspended_status') }}</span>
                             @elseif($order->is_inactive)
                                 <span class="os-badge os-badge-warning">{{ __('operator_sales.inactive_status') }}</span>
                             @else
