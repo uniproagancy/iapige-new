@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTransaction;
+use App\Services\Orders\CashApproval;
 use App\Services\Payments\PaymentCheck;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -29,6 +30,9 @@ class Index extends Component
     public const DONE = 'done';
 
     public const HELD = 'held';
+
+    /* Cash to the courier above the limit, waiting for the owner. */
+    public const APPROVAL = 'approval';
 
     public const ARCHIVED = Order::ARCHIVED;
 
@@ -96,6 +100,7 @@ class Index extends Component
             })
             ->when($this->status === self::DONE, fn ($q) => $this->doneOrders($q))
             ->when($this->status === self::HELD, fn ($q) => $this->heldOrders($q))
+            ->when($this->status === self::APPROVAL, fn ($q) => app(CashApproval::class)->waiting($q))
             /* Somebody searching for a number wants that order, finished or
                not; the archive is only kept out of the open list. */
             ->when(
@@ -103,7 +108,7 @@ class Index extends Component
                 fn ($q) => $this->inHand($q),
             )
             ->when(
-                $this->status !== '' && ! in_array($this->status, [self::DONE, self::HELD], true),
+                $this->status !== '' && ! in_array($this->status, [self::DONE, self::HELD, self::APPROVAL], true),
                 fn ($q) => $q->where('status', $this->status),
             )
             ->when($this->payment, fn ($q) => $q->where('payment', $this->payment))
@@ -165,6 +170,8 @@ class Index extends Component
                 ->pluck('id')
                 ->flip(),
             'done' => $this->doneOrders(Order::query())->count(),
+            'approvalCount' => app(CashApproval::class)->waiting(Order::query())->count(),
+            'approvalIds' => app(CashApproval::class)->waiting(Order::whereKey($orders->pluck('id')))->pluck('id')->flip(),
             'inHand' => $this->inHand(Order::query())->count(),
         ])->layout('layouts.admin', ['title' => __('admin.orders')]);
     }
@@ -276,6 +283,7 @@ class Index extends Component
                 $position = array_search($order->status, self::FLOW, true);
                 if ($position !== false && $position < count(self::FLOW) - 1) {
                     $this->assertTransferCompletion($order, self::FLOW[$position + 1]);
+                    app(CashApproval::class)->guard($order, self::FLOW[$position + 1], auth()->user());
                 }
             }
             $changed = 0;
@@ -315,6 +323,7 @@ class Index extends Component
                 return false;
             }
             $this->assertTransferCompletion($current, $status);
+            app(CashApproval::class)->guard($current, $status, auth()->user());
             $from = $current->status;
             $current->update(['status' => $status]);
 
