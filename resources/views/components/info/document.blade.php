@@ -19,7 +19,9 @@
         <article class="docbody">
             <div class="doc__head">
                 <h2 class="doc__title">{{ $doc['title'] }}</h2>
-                <p class="doc__intro">{{ $doc['intro'] }}</p>
+                @if (! empty($doc['intro']))
+                    <p class="doc__intro">{{ $doc['intro'] }}</p>
+                @endif
                 <span class="doc__upd">{{ __('info.updated', ['date' => $doc['updated']]) }}</span>
             </div>
 

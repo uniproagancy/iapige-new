@@ -23,7 +23,14 @@ Schedule::command('queue:work --queue=import:alta --stop-when-empty --max-time=5
     ->withoutOverlapping(10)
     ->runInBackground();
 
-Schedule::command('feed:generate')
+/* Facebook catalog picks up price and stock changes within the hour; the
+   file is written to .tmp and renamed, so a fetch mid-run gets the old one. */
+Schedule::command('feed:generate --facebook')
+    ->hourly()
+    ->withoutOverlapping(55)
+    ->runInBackground();
+
+Schedule::command('feed:generate --google')
     ->dailyAt('05:30')
     ->withoutOverlapping()
     ->runInBackground();
