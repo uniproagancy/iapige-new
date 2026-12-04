@@ -11,6 +11,7 @@ use App\Models\PaymentMethod;
 use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Accounting\BankPaymentReview;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -196,9 +197,19 @@ class OrderDeliveryManager
             if (array_key_exists('payment_bank', $attributes)) {
                 $customer['payment_bank'] = $attributes['payment_bank'];
             }
+            $previousRoute = (bool) $order->is_regional;
+            if (array_key_exists('is_regional', $attributes)) {
+                $customer['is_regional'] = (bool) $attributes['is_regional'];
+            }
 
             if ($customer !== []) {
                 $order->fill($customer)->save();
+            }
+            if ($previousRoute !== (bool) $order->is_regional) {
+                $this->event($order, 'delivery_route_changed', $actor, null, null,
+                    __('courier_board_filters.route_changed', [
+                        'route' => __('order_delivery_route.'.($order->is_regional ? 'postal' : 'courier')),
+                    ]));
             }
 
             $this->syncItems($delivery, $order);
@@ -305,6 +316,7 @@ class OrderDeliveryManager
             if (! $delivery->canResume() || $order->trashed() || $order->status === Order::CANCELLED) {
                 $this->suspensionInvalid('suspension_not_active');
             }
+            BankPaymentReview::assertResumeAllowed($delivery, $order);
 
             $previousDate = $delivery->delivery_date->toDateString();
             if ($date !== null && $date !== $previousDate) {
@@ -429,6 +441,7 @@ class OrderDeliveryManager
             if ($this->cashOnDelivery($order) && ! $delivery->hasCashReceipt()) {
                 $this->invalid('delivery', 'cash_receipt_required');
             }
+            BankPaymentReview::assertHandoverAllowed($delivery, $order);
 
             $this->paymentIndicators($delivery, $order, $actor);
             $delivery->fill($this->snapshot($order));
@@ -761,6 +774,7 @@ class OrderDeliveryManager
             'address' => ['sometimes', 'required', 'string', 'max:255'],
             'delivery_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
             'courier_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+            'is_regional' => ['sometimes', 'required', 'boolean'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'payment_bank' => ['sometimes', 'nullable', 'string', 'max:120'],
         ])->validate();

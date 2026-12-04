@@ -145,7 +145,7 @@
                 @endif
             </div>
             <div>
-                <label for="delivery-date">{{ __('delivery.date') }}</label>
+                <label for="delivery-date">{{ ($pickupFilter ?? '') === 'picked_up' ? __('courier_board_filters.picked_up_date') : __('delivery.date') }}</label>
                 <div class="db-date">
                     <button type="button" class="btn btn-outline-secondary px-1" wire:click="shiftDate(-1)" aria-label="{{ __('delivery.previous_date') }}">‹</button>
                     <input id="delivery-date" type="date" class="form-control" wire:model.live="date">
@@ -182,10 +182,12 @@
                 </button>
             @endforeach
 
-            <button type="button" class="db-tab db-tab-region {{ $regional ? 'is-selected' : '' }}" wire:click="toggleRegional" aria-pressed="{{ $regional ? 'true' : 'false' }}">
-                {{ __('delivery.regional') }}
-                <span>{{ $regionalCount }}</span>
-            </button>
+            @if($isStaff)
+                <button type="button" class="db-tab db-tab-region {{ $regional ? 'is-selected' : '' }}" wire:click="toggleRegional" aria-pressed="{{ $regional ? 'true' : 'false' }}">
+                    {{ __('order_delivery_route.postal') }}
+                    <span>{{ $regionalCount }}</span>
+                </button>
+            @endif
             @if($isOwner)
                 <button type="button" class="db-tab {{ ($cashOnly ?? false) ? 'is-selected' : '' }}" wire:click="toggleCashOnly" aria-pressed="{{ ($cashOnly ?? false) ? 'true' : 'false' }}">
                     {{ __('courier_cash_filter.cash') }}
@@ -193,18 +195,38 @@
             @endif
         </div>
 
+        @unless($isStaff)
+            <div class="db-tabs" role="group" aria-label="{{ __('courier_board_filters.pickup') }}">
+                @foreach(['waiting', 'picked_up'] as $filter)
+                    <button type="button" class="db-tab {{ ($pickupFilter ?? '') === $filter ? 'is-selected' : '' }}" wire:click="setPickupFilter('{{ ($pickupFilter ?? '') === $filter ? '' : $filter }}')" aria-pressed="{{ ($pickupFilter ?? '') === $filter ? 'true' : 'false' }}">
+                        {{ __('courier_board_filters.'.$filter) }}
+                    </button>
+                @endforeach
+            </div>
+            <div class="db-tabs" role="group" aria-label="{{ __('courier_board_filters.route') }}">
+                @foreach(['courier' => 'my_deliveries', 'postal' => 'postal'] as $filter => $label)
+                    <button type="button" class="db-tab {{ $filter === 'postal' ? 'db-tab-region' : '' }} {{ ($routeFilter ?? '') === $filter ? 'is-selected' : '' }}" wire:click="setRouteFilter('{{ ($routeFilter ?? '') === $filter ? '' : $filter }}')" aria-pressed="{{ ($routeFilter ?? '') === $filter ? 'true' : 'false' }}">
+                        {{ __('courier_board_filters.'.$label) }}
+                    </button>
+                @endforeach
+            </div>
+        @endunless
+
         @if($status === 'held' && !$allDates)
             <p class="db-muted mt-2 mb-0">{{ __('delivery_suspension.held_date_help') }}</p>
         @endif
 
         @if($isOwner && ($cashTotals ?? null) !== null)
             <section class="db-cash-summary" aria-labelledby="delivery-cash-summary-title" aria-live="polite">
-                <h3 class="h6 mb-0" id="delivery-cash-summary-title">{{ __('courier_cash_filter.confirmed', ['count' => $cashTotals['orders']]) }}</h3>
+                <h3 class="h6 mb-0" id="delivery-cash-summary-title">{{ __('courier_cash_filter.delivered', ['count' => $cashTotals['orders']]) }}</h3>
                 <dl class="db-cash-totals">
-                    <div><dt>{{ __('courier_cash_filter.received') }}</dt><dd>{{ money($cashTotals['received_cents'] / 100, 2) }}</dd></div>
+                    <div><dt>{{ __('courier_cash_filter.amount') }}</dt><dd>{{ money($cashTotals['received_cents'] / 100, 2) }}</dd></div>
                     <div><dt>{{ __('courier_cash_filter.fee') }}</dt><dd>{{ money($cashTotals['fee_cents'] / 100, 2) }}</dd></div>
                     <div><dt>{{ __('courier_cash_filter.remittance') }}</dt><dd class="db-cash-remittance">{{ money($cashTotals['remittance_cents'] / 100, 2) }}</dd></div>
                 </dl>
+                @if(($cashTotals['snapshot_orders'] ?? 0) > 0)
+                    <p class="db-muted small mt-2 mb-0">{{ __('courier_cash_filter.from_order', ['count' => $cashTotals['snapshot_orders']]) }}</p>
+                @endif
             </section>
         @endif
     </div>
@@ -233,6 +255,9 @@
                 @php
                     $delivery = $entry['delivery'];
                     $isHeld = $delivery->isHeld();
+                    $isPostal = (bool) $delivery->order?->is_regional;
+                    $showCourierFee = !$isStaff && $delivery->payment !== 'cash' && $delivery->is_paid && $delivery->canDeliver();
+                    $courierFee = (float) $delivery->shipping;
                     $isManuallySuspended = $isStaff && $delivery->isManuallySuspended();
                     $isPickedUp = $delivery->status === 'active' && $delivery->isPickedUp();
                     $visibleStatus = $isHeld ? 'held' : ($isPickedUp ? 'picked_up' : $delivery->status);
@@ -255,7 +280,10 @@
                         </div>
                         <div class="db-status-stack">
                             <span class="db-status db-status-{{ $visibleStatus }}">{{ $delivery->status === 'delivered' ? '✓' : ($delivery->status === 'cancelled' ? '×' : '·') }} {{ __('delivery.'.$visibleStatus) }}</span>
-                            @if($isPickedUp)
+                            @if($isPostal)
+                                <span class="db-status db-status-picked_up">{{ __('order_delivery_route.postal') }}</span>
+                            @endif
+                            @if($delivery->isPickedUp())
                                 @if($isHeld)<span class="db-status db-status-picked_up">✓ {{ __('delivery.picked_up') }}</span>@endif
                                 <small class="db-muted">{{ __('delivery.picked_up_at') }}: {{ $delivery->picked_up_at->timezone('Asia/Tbilisi')->format('d.m H:i') }}</small>
                             @endif
@@ -354,8 +382,13 @@
                         </div>
                         <div class="db-breakdown">
                             <span>{{ __('delivery.subtotal') }} <strong>{{ $delivery->payment === 'cash' ? money($delivery->subtotal, 2) : money($delivery->subtotal) }}</strong> + {{ __('delivery.shipping') }} <strong>{{ $delivery->payment === 'cash' ? money($delivery->shipping, 2) : money($delivery->shipping) }}</strong></span>
-                            @if(!$isStaff || $delivery->requiresCashReceipt())
-                                <span class="db-courier-due {{ ($delivery->payment === 'cash' ? $delivery->hasCashReceipt() : $delivery->is_paid) ? 'text-success' : 'text-warning' }}">{{ $delivery->payment === 'cash' ? __('delivery.cash_due') : __('delivery.courier_due') }}: <strong>{{ $delivery->amountDue() !== null ? money($delivery->amountDue(), 2) : '—' }}</strong></span>
+                            @if($showCourierFee)
+                                <span class="db-courier-due {{ $courierFee > 0 ? 'text-warning' : 'text-success' }}">{{ __('courier_board_filters.shipping_due') }} <strong>{{ money($courierFee, 2) }}</strong></span>
+                            @elseif(!$isStaff || $delivery->requiresCashReceipt())
+                                @php
+                                    $cashDue = $delivery->amountDue();
+                                @endphp
+                                <span class="db-courier-due {{ $cashDue === '0.00' ? 'text-success' : 'text-warning' }}">{{ $delivery->payment === 'cash' ? __('delivery.cash_due') : __('delivery.courier_due') }}: <strong>{{ $cashDue !== null ? money($cashDue, 2) : '—' }}</strong></span>
                             @endif
                         </div>
                     </div>
@@ -474,8 +507,16 @@
                                     <div class="col-md-6"><label for="delivery-name">{{ __('delivery.name') }}</label><input id="delivery-name" class="form-control" wire:model="form.name" required maxlength="255"></div>
                                     <div class="col-md-6"><label for="delivery-phone">{{ __('delivery.phone') }}</label><input id="delivery-phone" type="tel" class="form-control" wire:model="form.phone" required maxlength="32"></div>
                                     <div class="col-md-4"><label for="delivery-city">{{ __('delivery.city') }}</label><input id="delivery-city" class="form-control" value="{{ $selectedDelivery->city ?: __('delivery.unassigned') }}" readonly aria-describedby="delivery-city-help"></div>
-                                    <div class="col-md-8"><label for="delivery-address">{{ __('delivery.address') }}</label><input id="delivery-address" class="form-control" wire:model="form.address" required maxlength="255"></div>
+                                    <div class="col-md-8"><label for="delivery-address">{{ __('delivery.address') }}</label><input id="delivery-address" class="form-control" wire:model="form.address" @required(filled($selectedDelivery->address)) maxlength="255"></div>
                                     <div id="delivery-city-help" class="col-12 db-muted">{{ __('delivery.city_changes_original') }}</div>
+                                    <div class="col-md-6">
+                                        <label for="delivery-route">{{ __('order_delivery_route.label') }}</label>
+                                        <select id="delivery-route" class="form-select" wire:model="form.route" required>
+                                            <option value="">{{ __('order_delivery_route.choose') }}</option>
+                                            <option value="courier">{{ __('order_delivery_route.courier') }}</option>
+                                            <option value="postal">{{ __('order_delivery_route.postal') }}</option>
+                                        </select>
+                                    </div>
                                     <div class="col-md-6"><label for="edit-delivery-date">{{ __('delivery.date') }}</label><input id="edit-delivery-date" type="date" class="form-control" wire:model="form.delivery_date" required></div>
                                     <div class="col-md-6">
                                         <label for="delivery-courier">{{ __('delivery.courier') }}</label>

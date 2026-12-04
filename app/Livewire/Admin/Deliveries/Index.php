@@ -52,6 +52,12 @@ class Index extends Component
     public bool $regional = false;
 
     #[Locked]
+    public string $pickupFilter = '';
+
+    #[Locked]
+    public string $routeFilter = '';
+
+    #[Locked]
     public bool $cashOnly = false;
 
     #[Locked]
@@ -71,6 +77,9 @@ class Index extends Component
 
     #[Locked]
     public ?string $correctionVersion = null;
+
+    #[Locked]
+    public ?string $editRouteAtOpen = null;
 
     public string $correctionTarget = 'not_picked_up';
 
@@ -95,7 +104,10 @@ class Index extends Component
     public function mount(): void
     {
         $this->courierPreview = request()->routeIs('admin.deliveries.courier-preview');
-        $this->actor();
+        $user = $this->actor();
+        if ($this->regional && ($this->courierPreview || $user->isCourier())) {
+            $this->setRouteFilter('postal');
+        }
         if (! $this->validDate($this->date)) {
             $this->date = $this->manager()->nextDate();
         }
@@ -174,6 +186,30 @@ class Index extends Component
         $this->reset('historyLimit');
     }
 
+    public function setPickupFilter(string $filter): void
+    {
+        $user = $this->actor();
+        abort_unless($this->courierPreview || $user->isCourier(), 403);
+        abort_unless(in_array($filter, ['', 'waiting', 'picked_up'], true), 422);
+
+        $this->pickupFilter = $filter;
+        if ($filter === 'waiting' && ! in_array($this->status, ['all', 'active'], true)) {
+            $this->status = 'active';
+        }
+        $this->reset('historyLimit');
+    }
+
+    public function setRouteFilter(string $filter): void
+    {
+        $user = $this->actor();
+        abort_unless($this->courierPreview || $user->isCourier(), 403);
+        abort_unless(in_array($filter, ['', 'courier', 'postal'], true), 422);
+
+        $this->routeFilter = $filter;
+        $this->regional = false;
+        $this->reset('historyLimit');
+    }
+
     public function toggleCashOnly(): void
     {
         abort_unless($this->actor()->isAdmin() && ! $this->courierPreview, 403);
@@ -186,6 +222,9 @@ class Index extends Component
         $this->actor();
         abort_unless(in_array($status, ['active', 'held', 'delivered', 'cancelled', 'all'], true), 422);
         $this->status = $status;
+        if ($this->pickupFilter === 'waiting' && ! in_array($status, ['all', 'active'], true)) {
+            $this->pickupFilter = '';
+        }
         $this->reset('historyLimit');
     }
 
@@ -195,7 +234,7 @@ class Index extends Component
         abort_unless(in_array($direction, [-1, 1], true), 422);
         $this->validateOnly('date', ['date' => 'required|date_format:Y-m-d']);
         $date = CarbonImmutable::parse($this->date, 'Asia/Tbilisi');
-        $days = $this->manager()->weekdays();
+        $days = $this->pickupFilter === 'picked_up' ? range(0, 6) : $this->manager()->weekdays();
         for ($step = 0; $step < 7; $step++) {
             $date = $date->addDays($direction);
             if (in_array($date->dayOfWeek, $days, true)) {
@@ -212,12 +251,28 @@ class Index extends Component
         $user = $this->actor();
         $term = mb_substr(trim($this->search), 0, 100);
         $digits = preg_replace('/\D/', '', $term);
+        $courierFilters = $this->courierPreview || $user->isCourier();
+        $pickedUp = $courierFilters && $this->pickupFilter === 'picked_up';
 
         return OrderDelivery::query()->visibleTo($user)
             ->when($this->courierPreview, fn (Builder $query) => $query->forCourierBoard())
             ->when($this->cashOnly && $user->isAdmin() && ! $this->courierPreview, fn (Builder $query) => $query->where('payment', 'cash'))
             ->when($byRegion && $this->regional, fn (Builder $query) => $query->whereHas('order', fn ($order) => $order->where('is_regional', true)))
-            ->when(! $this->allDates && $this->validDate($this->date), fn ($q) => $q->whereDate('delivery_date', $this->date))
+            ->when($courierFilters && $this->routeFilter !== '', fn (Builder $query) => $query
+                ->whereHas('order', fn (Builder $order) => $order->where('is_regional', $this->routeFilter === 'postal')))
+            ->when($courierFilters && $this->pickupFilter === 'waiting', fn (Builder $query) => $query->ready()->whereNull('picked_up_at'))
+            ->when($pickedUp, fn (Builder $query) => $query->whereNotNull('picked_up_at'))
+            ->when(! $this->allDates && $this->validDate($this->date), function (Builder $query) use ($pickedUp) {
+                if (! $pickedUp) {
+                    return $query->whereDate('delivery_date', $this->date);
+                }
+
+                $day = CarbonImmutable::parse($this->date, 'Asia/Tbilisi')->startOfDay();
+                $storageZone = config('app.timezone', 'UTC');
+
+                return $query->where('picked_up_at', '>=', $day->setTimezone($storageZone))
+                    ->where('picked_up_at', '<', $day->addDay()->setTimezone($storageZone));
+            })
             ->when($this->operator !== '' && $user->isStaff() && ! $this->courierPreview, fn (Builder $query) => $query
                 ->whereHas('order.completedBy', fn (Builder $completion) => $completion
                     ->where('order_events.user_id', (int) $this->operator)))
@@ -259,6 +314,7 @@ class Index extends Component
         abort_unless($delivery->isEditable(), 422);
         $this->open('edit', $delivery);
         $this->form = Arr::only($delivery->toArray(), ['name', 'phone', 'address', 'courier_id', 'notes']);
+        $this->form['route'] = $this->editRouteAtOpen = $delivery->order->is_regional ? 'postal' : 'courier';
         if ($delivery->payment === 'transfer') {
             $this->form['payment_bank'] = $delivery->payment_bank;
         }
@@ -316,13 +372,14 @@ class Index extends Component
     {
         $user = $this->staff();
         abort_unless($this->modal === 'edit' && $this->activeId, 422);
-        $this->findDelivery($this->activeId);
+        $delivery = $this->findDelivery($this->activeId);
         $this->validate([
             'form.name' => 'required|string|min:2|max:255',
             'form.phone' => 'required|string|min:9|max:32',
-            'form.address' => 'required|string|min:5|max:255',
+            'form.address' => [filled($delivery->address) ? 'required' : 'nullable', 'string', 'min:5', 'max:255'],
             'form.delivery_date' => 'required|date_format:Y-m-d',
             'form.courier_id' => 'nullable|integer|exists:users,id',
+            'form.route' => 'required|in:courier,postal',
             'form.notes' => 'nullable|string|max:2000',
             'form.payment_bank' => 'nullable|string|max:120',
             'itemForms' => 'required|array|max:100',
@@ -332,9 +389,15 @@ class Index extends Component
             'itemForms.*.supplier_sku' => 'nullable|string|max:191',
             'itemForms.*.warehouse' => 'nullable|string|max:255',
             'itemForms.*.pickup_address' => 'nullable|string|max:500',
-        ]);
+        ], ['form.route.required' => __('order_delivery_route.required')]);
         $attributes = Arr::only($this->form, ['name', 'phone', 'address', 'delivery_date', 'courier_id', 'notes', 'payment_bank']);
         $attributes['courier_id'] = ($attributes['courier_id'] ?? null) ?: null;
+        if (blank($attributes['address'] ?? null)) {
+            unset($attributes['address']);
+        }
+        if ($this->form['route'] !== $this->editRouteAtOpen) {
+            $attributes['is_regional'] = $this->form['route'] === 'postal';
+        }
         $items = array_map(function ($values) {
             $values = Arr::only($values, ['supplier_id', 'supplier_name', 'supplier_sku', 'warehouse', 'pickup_address']);
             $values['supplier_id'] = ($values['supplier_id'] ?? null) ?: null;
@@ -567,6 +630,7 @@ class Index extends Component
         $this->activeId = null;
         $this->expectedCashAmount = null;
         $this->correctionVersion = null;
+        $this->editRouteAtOpen = null;
         $this->resetValidation();
         $this->reset(['form', 'itemForms', 'nativeSkuForms', 'nativeSkuHashes', 'nativeSkuSavedItemId', 'reason', 'newDate', 'correctionTarget']);
     }
@@ -601,7 +665,7 @@ class Index extends Component
         $heldCount = (clone $base)->held()->count();
         $counts['active'] = max(0, (int) ($counts['active'] ?? 0) - $heldCount);
         $counts['held'] = $heldCount;
-        $regionalCount = $this->baseQuery(byRegion: false)->whereHas('order', fn ($order) => $order->where('is_regional', true))->count();
+        $regionalCount = $isStaff ? $this->baseQuery(byRegion: false)->whereHas('order', fn ($order) => $order->where('is_regional', true))->count() : 0;
         $query = (clone $base)
             ->when($this->status === 'held', fn (Builder $query) => $query->held())
             ->when($this->status === 'active', fn (Builder $query) => $query->where('status', OrderDelivery::ACTIVE)
@@ -664,6 +728,7 @@ class Index extends Component
             'hasMoreHistory' => $this->allDates && $deliveries->count() < $matchingCount,
             'selectedDelivery' => $selected, 'events' => $events,
             'isStaff' => $isStaff, 'isOwner' => $isOwner,
+            'pickupFilter' => $this->pickupFilter, 'routeFilter' => $this->routeFilter,
             'isPreview' => $this->courierPreview,
             'weekdays' => $this->manager()->weekdays(),
             'suppliers' => $isStaff ? Supplier::orderBy('name')->get(['id', 'name']) : collect(),

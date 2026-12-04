@@ -75,33 +75,41 @@ class CourierCashReport
     {
         abort_unless($actor->isAdmin(), 403);
 
-        $totals = $this->confirmedDeliveries((clone $deliveries)->visibleTo($actor))
+        $hasReceipt = 'cash_received_at IS NOT NULL AND cash_received_amount IS NOT NULL';
+        $totals = $this->deliveredCashOrders((clone $deliveries)->visibleTo($actor))
             ->selectRaw('COUNT(*) AS orders')
-            ->selectRaw('COALESCE(SUM(ROUND(cash_received_amount * 100, 0)), 0) AS received_cents')
+            ->selectRaw("COUNT(*) - COUNT(CASE WHEN {$hasReceipt} THEN 1 END) AS snapshot_orders")
+            ->selectRaw("COALESCE(SUM(ROUND((CASE WHEN {$hasReceipt} THEN cash_received_amount ELSE total END) * 100, 0)), 0) AS amount_cents")
             ->selectRaw('COALESCE(SUM(ROUND(shipping * 100, 0)), 0) AS fee_cents')
             ->toBase()->first();
-        $received = (int) $totals->received_cents;
+        $amount = (int) $totals->amount_cents;
         $fee = (int) $totals->fee_cents;
 
         return [
             'orders' => (int) $totals->orders,
-            'received_cents' => $received,
+            'snapshot_orders' => (int) $totals->snapshot_orders,
+            'received_cents' => $amount,
             'fee_cents' => $fee,
-            'remittance_cents' => $received - $fee,
+            'remittance_cents' => $amount - $fee,
         ];
     }
 
     private function confirmedDeliveries(Builder $query): Builder
     {
-        return $query->where('status', OrderDelivery::DELIVERED)
-            ->where('payment', 'cash')
+        return $this->deliveredCashOrders($query)
             ->whereNotNull('delivered_at')
             ->whereNotNull('cash_received_at')
             ->where('cash_received_amount', '>', 0)
             ->whereColumn('order_deliveries.cash_received_by', 'order_deliveries.courier_id')
+            ->whereHas('cashReceivedBy', fn (Builder $collector) => $collector->withRole(User::COURIER));
+    }
+
+    private function deliveredCashOrders(Builder $query): Builder
+    {
+        return $query->where('status', OrderDelivery::DELIVERED)
+            ->where('payment', 'cash')
             ->whereHas('order', fn (Builder $order) => $order
                 ->where('status', Order::COMPLETED)->where('delivery', 'courier'))
-            ->whereHas('cashReceivedBy', fn (Builder $collector) => $collector->withRole(User::COURIER))
             ->when(Schema::hasTable('procurement_postal_orders'), fn (Builder $query) => $query
                 ->whereNotIn('order_id', ProcurementPostalOrder::query()->where('selected', true)->select('order_id')));
     }

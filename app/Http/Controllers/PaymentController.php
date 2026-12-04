@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\PaymentCallback;
+use App\Services\Payments\InstallmentBankStatus;
 use App\Services\Payments\PaymentCheck;
 use App\Services\Payments\PaymentManager;
 use App\Support\Redact;
@@ -43,7 +44,9 @@ class PaymentController extends Controller
 
                     /* The bank is asked; the callback only says it is time to. */
                     $paid = $provider->confirm($transaction);
-                    $this->payments->settle($transaction, $paid);
+                    if ($paid || ! InstallmentBankStatus::supportsDriver($transaction->driver)) {
+                        $this->payments->settle($transaction, $paid);
+                    }
 
                     $outcome['outcome'] = $paid ? PaymentCallback::PAID : PaymentCallback::NOT_PAID;
                     $outcome['confirmed'] = $paid;

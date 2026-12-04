@@ -58,7 +58,7 @@ final class DeliverySnapshotSource
             $deliveries = OrderDelivery::query()
                 ->whereDate('delivery_date', '>=', $from)
                 ->whereDate('delivery_date', '<=', $to)
-                ->with(['order', 'allItems'])
+                ->with(['order.completedBy.user:id,name', 'allItems'])
                 ->get()->keyBy(fn (OrderDelivery $delivery): string => (string) $delivery->getKey());
 
             // A moved delivery can now belong to another month. Always inspect known
@@ -68,7 +68,7 @@ final class DeliverySnapshotSource
                 if ($unloaded === []) {
                     continue;
                 }
-                foreach (OrderDelivery::query()->whereIn('id', $unloaded)->with(['order', 'allItems'])->get() as $delivery) {
+                foreach (OrderDelivery::query()->whereIn('id', $unloaded)->with(['order.completedBy.user:id,name', 'allItems'])->get() as $delivery) {
                     $deliveries->put((string) $delivery->getKey(), $delivery);
                 }
             }
@@ -101,6 +101,7 @@ final class DeliverySnapshotSource
                 $paymentLabel = $this->paymentLabel($delivery, $order, $methods->get($payment));
                 $city = trim((string) $delivery->city);
                 $address = $this->customerAddress($city, trim((string) $delivery->address));
+                $operator = trim((string) $order->completedBy?->user?->name);
 
                 foreach ($delivery->allItems->sortBy('id', SORT_NUMERIC) as $item) {
                     $active = (bool) $item->is_active;
@@ -138,6 +139,7 @@ final class DeliverySnapshotSource
                         'payment_code' => $payment,
                         'payment_label' => $paymentLabel,
                         'supplier_name' => trim((string) $item->supplier_name),
+                        'operator_name' => $operator,
                         // The site's internal product SKU is not the supplier SKU.
                         'supplier_sku' => trim((string) $item->supplier_sku),
                         'product_name' => trim((string) $item->name),

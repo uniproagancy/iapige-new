@@ -11,16 +11,22 @@ use App\Models\PaymentTransaction;
 use App\Models\QuickPaymentStart;
 use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Facebook\Pixel;
+use App\Services\OrderFollowup;
 use App\Services\Orders\CashApproval;
+use App\Services\Orders\OrderDeliveryRoute;
 use App\Services\Orders\OrderRestorer;
+use App\Services\Payments\InstallmentBankReply;
 use App\Services\Payments\PaymentCheck;
 use App\Services\Payments\PaymentManager;
 use App\Services\Sender\SmsOffice;
+use App\Support\Figure;
 use App\Support\Phone;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Show extends Component
@@ -35,34 +41,38 @@ class Show extends Component
 
     public string $note = '';
 
+    public string $followupDate = '';
+
+    public string $followupTime = '';
+
+    #[Locked]
+    public bool $mustRecordOutcome = false;
+
+    #[Locked]
+    public string $statusAtOpen = '';
+
     public function mount(Order $order): void
     {
-        $this->markSeen($order);
+        $order = $this->markSeen($order);
 
         $this->order = $order->load(['items.product.images', 'events.user', 'user']);
-        $this->status = $this->order->status;
+        $this->prepareOutcome();
 
         /* The order is corrected where it is read, so the fields are filled
            the moment it opens -- there is no editor to ask for first. */
         $this->fillFromOrder();
     }
 
-    /* Opening a new order is the operator picking it up, so it stops being
-       new the moment it is read rather than waiting to be touched. */
-    protected function markSeen(Order $order): void
+    /* Record the opener for the current cycle without changing its outcome. */
+    protected function markSeen(Order $order): Order
     {
-        if ($order->status !== 'new') {
-            return;
+        $userId = auth()->id();
+
+        if ($userId === null || Gate::denies('admin')) {
+            return $order;
         }
 
-        $order->update(['status' => 'viewed']);
-
-        $order->events()->create([
-            'user_id' => auth()->id(),
-            'type' => 'status',
-            'from' => 'new',
-            'to' => 'viewed',
-        ]);
+        return app(OrderFollowup::class)->markOpened($order, (int) $userId);
     }
 
     public function render()
@@ -70,12 +80,18 @@ class Show extends Component
         $total = $this->total();
         $deliveryManager = app(OrderDeliveryManager::class);
         $deliveryInstalled = $deliveryManager->isInstalled();
+        $labels = Order::labels();
 
         return view('livewire.admin.orders.show', [
-            'statuses' => (new Index)->statuses(),
+            'statuses' => $labels,
+            'outcomeStatuses' => collect($this->outcomeOptions($this->order))
+                ->mapWithKeys(fn (string $outcome) => [$outcome => $labels[$outcome]])->all(),
+            'queuePickup' => $this->order->queuePickup(),
+            'currentFollowupAt' => $this->order->followupSchedule?->due_at,
             'events' => $this->order->events()->with('user')->latest()->get(),
             'payLink' => $this->payLink(),
             'transaction' => $this->order->transactions()->latest('id')->first(),
+            'bankReply' => app(InstallmentBankReply::class)->forOrders(collect([$this->order]))[$this->order->id] ?? null,
             'fulfillment' => $deliveryInstalled
                 ? OrderDelivery::where('order_id', $this->order->id)->first()
                 : null,
@@ -121,32 +137,48 @@ class Show extends Component
     public function changeStatus(): void
     {
         Gate::authorize('admin');
-        $this->validate(['status' => ['required', 'in:'.implode(',', Order::STATUSES)], 'note' => ['nullable', 'string', 'max:2000']]);
+        $this->note = trim($this->note);
+        $this->validate([
+            'status' => ['required', 'in:'.implode(',', Order::LEAD_OUTCOMES)],
+            'note' => [($this->status === Order::CANCELLED ? 'required' : 'nullable'), 'string', 'max:2000'],
+        ], [
+            'status.required' => __('order_lead.record_outcome'),
+            'status.in' => __('order_lead.outcome_invalid'),
+            'note.required' => __('order_lead.cancel_reason_required'),
+        ]);
+        $dueAt = $this->callbackDeadline();
 
-        $current = $this->order->fresh();
-        if ($current?->status === Order::CANCELLED && $this->status !== Order::CANCELLED) {
-            if ($this->status === Order::VIEWED) {
-                $this->restoreOrder();
-
-                return;
-            }
-
+        if ($this->statusAtOpen === Order::CANCELLED) {
             throw ValidationException::withMessages(['status' => __('order_restore.restore_first')]);
         }
 
-        if (! $this->saveAddress()) {
+        if ($this->status !== self::COMPLETED && ! $this->saveAddress()) {
             return;
         }
 
-        $changed = DB::transaction(function () {
+        $changed = DB::transaction(function () use ($dueAt) {
             $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
-            if ($this->status === $order->status) {
+            if ($this->statusAtOpen !== '' && in_array($this->statusAtOpen, Order::LEAD_STATUSES, true)
+                && $order->status !== $this->statusAtOpen
+                && ! ($order->status === Order::NEW && $order->followupReminder?->from === $this->statusAtOpen)) {
+                $this->order = $order;
+                $this->status = $this->statusAtOpen = $order->status;
+                $this->mustRecordOutcome = false;
+                $this->addError('status', __('order_lead.outcome_changed_elsewhere'));
+
                 return false;
             }
             if ($order->status === Order::CANCELLED) {
                 throw ValidationException::withMessages(['status' => __('order_restore.restore_first')]);
             }
+            if (! in_array($this->status, $this->outcomeOptions($order), true)) {
+                throw ValidationException::withMessages(['status' => __('order_lead.outcome_invalid')]);
+            }
             $from = $order->status;
+            if ($this->status === $from && $from === self::COMPLETED) {
+                return false;
+            }
+            $completingDelivery = $this->status === self::COMPLETED && $order->delivery === 'courier';
             $beforeBank = $order->payment_bank;
             if ($this->status === self::COMPLETED && $order->payment === 'transfer') {
                 $this->paymentBank = trim($this->paymentBank);
@@ -158,17 +190,34 @@ class Show extends Component
                 }
                 $order->payment_bank = $this->paymentBank;
             }
+            if ($completingDelivery) {
+                $this->fillCompletionDelivery($order);
+            }
+            $deliveryChanged = $order->isDirty(['address', 'shipping', 'comment']);
             app(CashApproval::class)->guard($order, $this->status, auth()->user());
+            if ($completingDelivery) {
+                OrderDeliveryRoute::confirm($order, $this->deliveryRoute, auth()->id());
+            }
             $order->status = $this->status;
             $order->save();
             $this->auditPaymentBankChange($order, $beforeBank);
+            if ($deliveryChanged) {
+                $order->events()->create([
+                    'user_id' => auth()->id(),
+                    'type' => 'note',
+                    'note' => __('order_delivery_route.details_updated'),
+                ]);
+            }
             $order->events()->create([
                 'user_id' => auth()->id(),
                 'type' => 'status',
                 'from' => $from,
                 'to' => $this->status,
-                'note' => $this->note ?: null,
+                'note' => $this->note === '' ? null : $this->note,
             ]);
+            if (OrderFollowup::isFollowup($order->status)) {
+                app(OrderFollowup::class)->arm($order, auth()->id(), $dueAt);
+            }
             $this->order = $order;
 
             return true;
@@ -182,10 +231,90 @@ class Show extends Component
             $this->reportSale();
         }
 
-        $this->note = '';
+        $this->note = $this->followupDate = $this->followupTime = '';
+        $this->mustRecordOutcome = false;
+        $this->statusAtOpen = $this->order->status;
         $this->order->refresh()->load(['items.product.images', 'events.user']);
 
         $this->dispatch('toast', message: __('admin.saved'));
+        $this->redirectRoute('admin.orders', navigate: true);
+    }
+
+    private function fillCompletionDelivery(Order $order): void
+    {
+        $this->shippingOverride = Figure::typed($this->shippingOverride);
+        $this->validate([
+            'deliveryRoute' => ['required', 'in:courier,postal'],
+            'completionAddress' => ['nullable', 'string', 'max:255'],
+            'shippingOverride' => ['nullable', 'numeric', 'min:0'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'deliveryRoute.required' => __('order_delivery_route.required'),
+            'deliveryRoute.in' => __('order_delivery_route.required'),
+        ]);
+
+        if ($this->completionAddress !== $this->savedAddress && trim($this->completionAddress) === '') {
+            throw ValidationException::withMessages(['completionAddress' => __('order_address.required')]);
+        }
+        $order->address = $this->addressForSave($order, 'completionAddress');
+
+        $shipping = filled($this->shippingOverride) ? round((float) $this->shippingOverride, 2) : $this->savedShipping;
+        if ($shipping !== $this->savedShipping) {
+            if ((float) $order->shipping !== $this->savedShipping && (float) $order->shipping !== $shipping) {
+                throw ValidationException::withMessages(['shippingOverride' => __('order_delivery_route.details_conflict')]);
+            }
+            $order->shipping = $shipping;
+            $order->total = round((float) $order->subtotal + $shipping, 2);
+        }
+
+        if ($this->comment !== $this->savedComment) {
+            if ((string) $order->comment !== $this->savedComment && (string) $order->comment !== $this->comment) {
+                throw ValidationException::withMessages(['comment' => __('order_delivery_route.details_conflict')]);
+            }
+            $order->comment = $this->comment === '' ? null : $this->comment;
+        }
+    }
+
+    private function prepareOutcome(): void
+    {
+        $this->statusAtOpen = $this->order->status;
+        $isLead = in_array($this->statusAtOpen, Order::LEAD_STATUSES, true);
+        $this->status = $isLead && ! OrderFollowup::isFollowup($this->statusAtOpen) ? '' : $this->statusAtOpen;
+        $this->mustRecordOutcome = $isLead && Gate::allows('admin');
+    }
+
+    private function callbackDeadline(): ?CarbonImmutable
+    {
+        if ($this->status !== Order::CALLLATER) {
+            return null;
+        }
+        $this->followupDate = trim($this->followupDate);
+        $this->followupTime = trim($this->followupTime);
+        $this->validate([
+            'followupDate' => ['required', 'date_format:Y-m-d'],
+            'followupTime' => ['required', 'regex:/\A(?:[01]?[0-9]|2[0-3]):?[0-5][0-9]\z/'],
+        ], [
+            'followupDate.required' => __('order_lead.callback_date_required'),
+            'followupDate.date_format' => __('order_lead.callback_date_required'),
+            'followupTime.required' => __('order_lead.callback_time_required'),
+            'followupTime.regex' => __('order_lead.callback_time_format'),
+        ]);
+        $digits = str_pad(str_replace(':', '', $this->followupTime), 4, '0', STR_PAD_LEFT);
+        $time = substr($digits, 0, 2).':'.substr($digits, 2, 2);
+        $deadline = CarbonImmutable::createFromFormat('!Y-m-d H:i', $this->followupDate.' '.$time, 'Asia/Tbilisi');
+        if ($deadline->lessThanOrEqualTo(now('Asia/Tbilisi'))) {
+            throw ValidationException::withMessages(['followupTime' => __('order_lead.call_time_future')]);
+        }
+
+        return $deadline;
+    }
+
+    private function outcomeOptions(Order $order): array
+    {
+        // An operator's result can describe a new payment plan for any active lead.
+        return in_array($order->status, Order::LEAD_STATUSES, true)
+            ? Order::LEAD_OUTCOMES
+            : array_diff(Order::LEAD_OUTCOMES, [Order::SELECTING, Order::LINK_SENT, Order::AWAITING_TRANSFER, Order::INSTALLMENT_SUBMITTED]);
     }
 
     /* The owner's yes to a large order paid to the courier. */
@@ -235,8 +364,9 @@ class Show extends Component
 
         app(OrderRestorer::class)->restore($this->order->id, auth()->user());
         $this->order = $this->order->fresh(['items.product.images', 'events.user', 'user']);
-        $this->status = $this->order->status;
+        $this->prepareOutcome();
         $this->note = '';
+        $this->followupDate = $this->followupTime = '';
         $this->resetValidation();
         $this->fillFromOrder();
 

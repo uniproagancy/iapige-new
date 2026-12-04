@@ -14,15 +14,25 @@ final class SheetsSyncPlanner
     private const STATUS = ['pending' => 'ჩასაბარებელი', 'picked_up' => 'აღებულია', 'delivered' => 'ჩაბარებულია', 'held' => 'შეჩერებულია', 'cancelled' => 'გაუქმებულია', 'inactive' => 'ამოღებულია'];
     private const DAY_HEADER = 'დღის შეკვეთები';
     private const DAY_TOTAL = 'დღის ჯამი';
+    private const MONTH_TOTAL = 'თვის ჯამი';
+    private const MONTH_PAYROLL = 'ოპერატორების საკომისიო';
+    private const PAYROLL_TOTAL = 'საკომისიოს ჯამი';
+    private const AGENT_COMMISSION = 'აგენტის 2%';
+    private const AGENT_RATE = '2%';
+    private const DECEMBER_SUMMARY = 321055282;
     private const LEGACY = '30.11.2026';
     private const LEGACY_ID = 30112026;
     private const COLS = 29;
+    private const OPERATOR_COLUMN = 12;
+    private const OPERATOR_HEADER = 'ოპერატორი';
+    private const SUPPLIER_SKU_HEADER = 'მომწოდებლის SKU';
     private array $sheets = [];
     private array $requests = [];
     private array $warnings = [];
     private array $stats = [];
     private array $touched = [];
     private array $removedDays = [];
+    private array $changedReferences = [];
     private ?array $generatedShapes = null;
 
     public static function isManagedTitle(string $title): bool
@@ -55,18 +65,28 @@ final class SheetsSyncPlanner
         return array_keys($this->index());
     }
 
+    public function plannedSheets(): array
+    {
+        return $this->sheets;
+    }
+
     public function plan(array $workbook, array $snapshot): array
     {
         $this->sheets = $workbook['sheets'] ?? [];
-        $this->requests = $this->warnings = $this->touched = $this->removedDays = [];
+        $this->requests = $this->warnings = $this->touched = $this->removedDays = $this->changedReferences = [];
         $this->stats = ['created_months' => 0, 'inserted' => 0, 'updated' => 0, 'moved' => 0, 'deleted' => 0, 'removed_days' => 0, 'spacers_added' => 0, 'spacers_removed' => 0, 'unchanged' => 0, 'manual_transfer_cells' => 0, 'preserved_missing' => 0];
         $this->validateWorkbook();
         if (! isset($snapshot['lines'], $snapshot['delivery_ids'], $snapshot['missing_known_delivery_ids']) || ! is_array($snapshot['lines']) || ! is_array($snapshot['delivery_ids']) || ! is_array($snapshot['missing_known_delivery_ids'])) {
             throw new RuntimeException('Incomplete accounting delivery snapshot; no changes planned.');
         }
+        $monthlyPayroll = $snapshot['monthly_operator_commission'] ?? null;
+        if ($monthlyPayroll !== null && ! is_array($monthlyPayroll)) {
+            throw new RuntimeException('Invalid monthly commission snapshot.');
+        }
         foreach ($this->sheets as $id => $sheet) {
             if (self::isManagedTitle($sheet['properties']['title'] ?? '')) {
                 $this->ensureDisplayMirrors((int) $id);
+                $this->ensureOperatorColumn((int) $id);
             }
         }
         $original = $this->index();
@@ -201,6 +221,7 @@ final class SheetsSyncPlanner
                 // Atomic cut preserves the value entered at execution time, not this read snapshot.
                 $this->requests[] = ['cutPaste' => ['source' => $this->grid($from['sheet'], $from['row'], $from['row'], $col, $col + 1),
                     'destination' => ['sheetId' => $to['sheet'], 'rowIndex' => $to['row'] - 1, 'columnIndex' => $col], 'pasteType' => 'PASTE_NORMAL']];
+                $this->changedReferences[$from['sheet']] = $this->changedReferences[$to['sheet']] = true;
                 $this->sheets[$to['sheet']]['rows'][$to['row']][$col] = $this->cell($from['sheet'], $from['row'], $col);
                 unset($this->sheets[$from['sheet']]['rows'][$from['row']][$col]);
                 if (isset($this->sheets[$from['sheet']]['notes'][$from['row']][$col])) {
@@ -230,20 +251,23 @@ final class SheetsSyncPlanner
                 if ($dates !== []) {
                     $this->refreshLegacy($id);
                 }
+                $lastRow = $this->legacyFooterRow($id);
+                if ($lastRow > 6 && class_exists(MonthlyOrderFilter::class)) {
+                    array_push($this->requests, ...(new MonthlyOrderFilter())->plan($this->sheets[$id], $lastRow));
+                }
+                $this->refreshMonthlyFooter($id, '2026-11', $monthlyPayroll);
                 continue; // Existing legacy footer + date-specific formulas are preserved structurally.
             }
-            $hasAligned = false;
-            foreach ($this->monthGroups($id) as $date => $day) {
-                $aligned = $this->alignedFooter($id, $day['subtotal']);
-                $hasAligned = $hasAligned || $aligned;
-                if ($aligned || isset($dates[$date])) {
-                    $this->refreshDay($id, $date);
-                }
+            $groups = $this->monthGroups($id);
+            foreach (array_keys($groups) as $date) {
+                $this->refreshDay($id, $date);
             }
-            if ($hasAligned || $dates !== []) {
-                $this->refreshMonth($id);
+            if ($groups !== [] && class_exists(MonthlyOrderFilter::class)) {
+                array_push($this->requests, ...(new MonthlyOrderFilter())->plan($this->sheets[$id], end($groups)['value']));
             }
-            if ($dates !== []) {
+            $this->refreshMonth($id);
+            $this->refreshMonthlyFooter($id, $this->monthKey($id), $monthlyPayroll);
+            if ($dates !== [] || isset($this->changedReferences[$id]) || isset($this->sheets[self::DECEMBER_SUMMARY])) {
                 $this->refreshSeparateDecemberSummary($id);
             }
         }
@@ -330,11 +354,45 @@ final class SheetsSyncPlanner
         foreach ([25 => 135, 26 => 135, 27 => 125, 28 => 145] as $col => $width) {
             $this->requests[] = ['updateDimensionProperties' => ['range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => $col, 'endIndex' => $col + 1], 'properties' => ['pixelSize' => $width], 'fields' => 'pixelSize']];
         }
-        foreach ([[11, 14], [15, 25]] as [$start, $end]) {
+        foreach ($this->hiddenDeliveryColumns($id) as [$start, $end]) {
             $this->requests[] = ['updateDimensionProperties' => ['range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => $start, 'endIndex' => $end], 'properties' => ['hiddenByUser' => true], 'fields' => 'hiddenByUser']];
         }
         $this->requests[] = ['updateDimensionProperties' => ['range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => 25, 'endIndex' => self::COLS], 'properties' => ['hiddenByUser' => false], 'fields' => 'hiddenByUser']];
         $this->appendStatusRules($id, $last, 25, self::COLS);
+    }
+
+    private function hiddenDeliveryColumns(int $id): array
+    {
+        return ! $this->isLegacy($id) && $this->value($id, 6, self::OPERATOR_COLUMN) === self::OPERATOR_HEADER
+            ? [[11, 12], [13, 14], [15, 25]]
+            : [[11, 14], [15, 25]];
+    }
+
+    private function ensureOperatorColumn(int $id): void
+    {
+        if ($this->isLegacy($id) || $this->value($id, 6, self::OPERATOR_COLUMN) !== self::SUPPLIER_SKU_HEADER) {
+            return;
+        }
+        // The old hidden column belongs to the sync. Clear stale SKUs first,
+        // including positions that this source snapshot cannot refresh.
+        foreach ($this->sheets[$id]['rows'] as $row => $cells) {
+            if ($row === 6 || ! $this->hasEnteredValue($cells[self::OPERATOR_COLUMN] ?? null)) {
+                continue;
+            }
+            if ($row < 7 || ! isset($cells[18]['stringValue'], $cells[self::OPERATOR_COLUMN]['stringValue'])) {
+                throw new RuntimeException('The old supplier SKU column contains unexpected values; review before migration.');
+            }
+            $this->writeValues($id, $row, [self::OPERATOR_COLUMN => null]);
+        }
+        $this->writeValues($id, 6, [self::OPERATOR_COLUMN => $this->text(self::OPERATOR_HEADER)]);
+        $this->requests[] = ['updateDimensionProperties' => [
+            'range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => self::OPERATOR_COLUMN, 'endIndex' => self::OPERATOR_COLUMN + 1],
+            'properties' => ['hiddenByUser' => false, 'pixelSize' => 145],
+            'fields' => 'hiddenByUser,pixelSize',
+        ]];
+        $this->formatRange($id, 6, 6, self::OPERATOR_COLUMN, self::OPERATOR_COLUMN + 1, ['wrapStrategy' => 'WRAP']);
+        $last = (int) $this->sheets[$id]['properties']['gridProperties']['rowCount'];
+        $this->formatRange($id, 7, $last, self::OPERATOR_COLUMN, self::OPERATOR_COLUMN + 1, ['verticalAlignment' => 'MIDDLE', 'wrapStrategy' => 'WRAP']);
     }
 
     private function validateLine(mixed $line): void
@@ -513,6 +571,7 @@ final class SheetsSyncPlanner
             $this->sheets[$id]['properties']['gridProperties']['rowCount'] += $extra;
         }
         $this->requests[] = ['insertDimension' => ['range' => ['sheetId' => $id, 'dimension' => 'ROWS', 'startIndex' => $r - 1, 'endIndex' => $r - 1 + $count], 'inheritFromBefore' => true]];
+        $this->changedReferences[$id] = true;
         $rows = [];
         foreach ($this->sheets[$id]['rows'] as $row => $values) {
             $rows[$row >= $r ? $row + $count : $row] = $values;
@@ -555,6 +614,7 @@ final class SheetsSyncPlanner
             throw new RuntimeException('Unsafe row deletion range; no changes planned.');
         }
         $this->requests[] = ['deleteDimension' => ['range' => ['sheetId' => $id, 'dimension' => 'ROWS', 'startIndex' => $row - 1, 'endIndex' => $row - 1 + $count]]];
+        $this->changedReferences[$id] = true;
         $remaining = [];
         foreach ($this->sheets[$id]['rows'] as $r => $values) {
             if ($r < $row || $r >= $row + $count) {
@@ -630,10 +690,12 @@ final class SheetsSyncPlanner
         }
         if ($this->generatedShapes === null) {
             $forms = array_column($this->orderFormulaValues(10), 'formulaValue');
+            $forms[] = $this->orderFormulaValues(10, true)[16]['formulaValue'];
             $forms[] = $this->unitSaleFormula(10, true);
             $forms[] = $this->realizationFormula(10, 'shipping');
             $forms[] = $this->realizationFormula(10, 'adjusted_unit');
-            $forms[] = '=IF(ISNUMBER(P10),P10+IF(T10=1,IF(ISNUMBER(I10),I10,0)+IF(ISNUMBER(Y10),Y10,0),0),"")';
+            $forms[] = $this->visibleOrderCostFormula(10, false);
+            $forms[] = $this->visibleOrderCostFormula(10, true);
             $forms[] = '=IF(S10<>"",IF(ISNUMBER(Q10),Q10,""),"")';
             $forms[] = '=IF(S10<>"",L10,"")';
             $forms[] = '=IF(S10<>"",R10,"")';
@@ -651,6 +713,9 @@ final class SheetsSyncPlanner
             $forms[] = '=SUMIFS(O'.$lo.':O'.$hi.','.$status.',"ჩაბარებულია")';
             $forms[] = '=O'.$v.'-R'.$v;
             $forms[] = '=SUM(G'.$v.',I'.$v.',F'.$v.',J'.$v.',K'.$v.')+'.$sum('Y');
+            $forms[] = '=SUM(G'.$v.',I'.$v.',F'.$v.',J'.$v.',K'.$v.')+'.$sum('Y').'+AB'.$v;
+            $forms[] = '=SUM(G'.$v.',I'.$v.',F'.$v.',J'.$v.',K'.$v.')+'.$sum('Y').'+M'.$v;
+            $forms[] = $this->dailyCommissionFormula($lo, $hi);
             $qty = 'E'.$lo.':E'.$hi;
             $eligible = implode('+', array_map(fn (string $s): string => '('.$status.'="'.$s.'")', self::ACTIVE));
             foreach (['G','H'] as $c) {
@@ -674,7 +739,7 @@ final class SheetsSyncPlanner
 
     private function separateSummaryHasManualExpense(string $date): bool
     {
-        $summary = 321055282;
+        $summary = self::DECEMBER_SUMMARY;
         if (! str_starts_with($date, '2026-12-') || ! isset($this->sheets[$summary])) {
             return false;
         }
@@ -686,6 +751,9 @@ final class SheetsSyncPlanner
             return true;
         }
         foreach ($this->sheets[$summary]['rows'][$r] ?? [] as $c => $cell) {
+            if ($c === 14 && $this->isDecemberCommissionLink($cell)) {
+                continue;
+            }
             if ($c > 13 && $this->hasEnteredValue($cell)) {
                 return true;
             }
@@ -729,7 +797,7 @@ final class SheetsSyncPlanner
                 return true;
             }
         }
-        $labels = [0 => [self::DAY_TOTAL], 1 => ['შეკვეთები'], 2 => ['რეალიზაცია','ნაღდი / ადგილზე'], 3 => ['შესყიდვის ხარჯი','ჩაბარებული რეალიზაცია'], 4 => ['კურიერი','რაოდენობა'], 5 => ['სხვა ხარჯი'], 6 => ['მოგება','შესყიდვის ჯამი'], 7 => ['ჩაბარებული რეალიზაცია','გაყიდვის ჯამი'], 8 => ['ნაღდი / ადგილზე','კურიერი'], 9 => ['საწვავი / მძღოლი'], 10 => ['რეკლამა / ბუსტი'], 14 => ['რეალიზაცია'], 15 => ['შესყიდვის ხარჯი'], 16 => ['მოგება','მოგება (მიმდინარე)'], 17 => ['სრული ხარჯი'], 25 => ['სრული ხარჯი'], 26 => ['მოგება (მიმდინარე)']];
+        $labels = [0 => [self::DAY_TOTAL], 1 => ['შეკვეთები'], 2 => ['რეალიზაცია','ნაღდი / ადგილზე'], 3 => ['შესყიდვის ხარჯი','ჩაბარებული რეალიზაცია'], 4 => ['კურიერი','რაოდენობა'], 5 => ['სხვა ხარჯი'], 6 => ['მოგება','შესყიდვის ჯამი'], 7 => ['ჩაბარებული რეალიზაცია','გაყიდვის ჯამი'], 8 => ['ნაღდი / ადგილზე','კურიერი'], 9 => ['საწვავი / მძღოლი'], 10 => ['რეკლამა / ბუსტი'], self::OPERATOR_COLUMN => [self::AGENT_COMMISSION], 14 => ['რეალიზაცია'], 15 => ['შესყიდვის ხარჯი'], 16 => ['მოგება','მოგება (მიმდინარე)'], 17 => ['სრული ხარჯი'], 25 => ['სრული ხარჯი'], 26 => ['მოგება (მიმდინარე)'], 27 => [self::AGENT_COMMISSION]];
         foreach ($this->sheets[$id]['rows'][$group['subtotal']] ?? [] as $c => $cell) {
             if ($this->hasEnteredValue($cell) && ! in_array($cell['stringValue'] ?? null, $labels[$c] ?? [], true) && ! $this->inheritedGeneratedFormula($cell, $c)) {
                 return true;
@@ -792,7 +860,14 @@ final class SheetsSyncPlanner
             }
             foreach ($this->monthGroups($id) as $date => $group) {
                 $rows = [$group['header'] => [], $group['subtotal'] => []];
-                $rows[$group['value']] = $this->alignedFooter($id, $group['subtotal']) ? [1,2,3,4,6,7,8,14,15,16,17,25,26] : [1,2,3,4,6,7,8];
+                $footerCols = [1, 2, 3, 4, 6, 7, 8, self::OPERATOR_COLUMN];
+                if ($this->alignedFooter($id, $group['subtotal'])) {
+                    array_push($footerCols, 14, 15, 16, 17, 25, 26);
+                }
+                if ($this->value($id, $group['subtotal'], 27) === self::AGENT_COMMISSION) {
+                    $footerCols[] = 27; // Let the migration validate and remove the old formula.
+                }
+                $rows[$group['value']] = $footerCols;
                 for ($r = $group['start']; $r < $group['subtotal']; $r++) {
                     if (! isset($this->sheets[$id]['rows'][$r][18])) {
                         $rows[$r] = [];
@@ -910,6 +985,7 @@ final class SheetsSyncPlanner
     {
         $this->requests[] = ['cutPaste' => ['source' => $this->grid($from['sheet'], $from['row'], $from['row'], 0, self::COLS),
             'destination' => ['sheetId' => $to['sheet'], 'rowIndex' => $to['row'] - 1, 'columnIndex' => 0], 'pasteType' => 'PASTE_NORMAL']];
+        $this->changedReferences[$from['sheet']] = $this->changedReferences[$to['sheet']] = true;
         for ($col = 0; $col < self::COLS; $col++) {
             if (isset($this->sheets[$from['sheet']]['rows'][$from['row']][$col])) {
                 $this->sheets[$to['sheet']]['rows'][$to['row']][$col] = $this->sheets[$from['sheet']]['rows'][$from['row']][$col];
@@ -931,7 +1007,7 @@ final class SheetsSyncPlanner
         $this->writeValues($id, $row, [0 => $this->number($this->serial($date))]);
     }
 
-    private function sourceValues(array $line): array
+    private function sourceValues(int $id, array $line): array
     {
         $text = fn ($v) => $this->text((string) ($v ?? ''));
         $status = self::STATUS[$line['status']];
@@ -943,17 +1019,26 @@ final class SheetsSyncPlanner
         }
         // The source's customerAddress() already combines city and address when needed.
         $address = trim((string) $line['address']) ?: trim((string) $line['city']);
-        return [0 => $this->number($this->serial($line['date'])), 1 => $text($line['customer_name']), 2 => $text($line['phone']),
+        $values = [0 => $this->number($this->serial($line['date'])), 1 => $text($line['customer_name']), 2 => $text($line['phone']),
             3 => $text($line['product_name']), 4 => $this->number($line['qty']), 5 => $text($line['payment_label']),
-            9 => $text($address), 10 => $text($status), 11 => $text($line['supplier_name']), 12 => $text($line['supplier_sku']),
+            9 => $text($address), 10 => $text($status), 11 => $text($line['supplier_name']),
             13 => $line['first_line'] ? $this->number($line['customer_shipping_cents'] / 100) : null,
             17 => $text($line['order_number']), 18 => $text($line['key']), 19 => $this->number($line['first_line'] ? 1 : 0),
             21 => $this->number($line['unit_sale_cents'] / 100), 23 => $text($line['payment_code'])];
+        $header = $this->value($id, 6, self::OPERATOR_COLUMN);
+        if ($header === self::OPERATOR_HEADER && ! $this->isLegacy($id)) {
+            $operator = trim((string) ($line['operator_name'] ?? ''));
+            $values[self::OPERATOR_COLUMN] = $operator === '' ? null : $this->text($operator);
+        } elseif ($this->isLegacy($id) || $header === null || $header === '') {
+            $values[self::OPERATOR_COLUMN] = $text($line['supplier_sku']);
+        }
+
+        return $values;
     }
 
     private function writeSource(int $id, int $row, array $line): bool
     {
-        $values = $this->sourceValues($line);
+        $values = $this->sourceValues($id, $line);
         if (! $this->sameCell($this->cell($id, $row, 10), $values[10]) && ! in_array($values[10]['stringValue'], array_merge(self::ACTIVE, ['გაუქმებულია', 'შეჩერებულია']), true)) {
             $this->setOrderValidation($id, $row);
         }
@@ -979,17 +1064,45 @@ final class SheetsSyncPlanner
         return '=IF(AND('.$present.','.$active.','.$core.'),'.$amount.',"")';
     }
 
-    private function orderFormulaValues(int $r): array
+    private function agentCommission(string $unitPrice, string $quantity): string
+    {
+        return 'ROUND('.$unitPrice.'*'.$quantity.'*'.self::AGENT_RATE.',2)';
+    }
+
+    private function dailyCommissionFormula(int $lo, int $hi): string
+    {
+        $status = 'K'.$lo.':K'.$hi;
+        $eligible = implode('+', array_map(fn (string $s): string => '('.$status.'="'.$s.'")', self::ACTIVE));
+        $price = 'H'.$lo.':H'.$hi;
+        $quantity = 'E'.$lo.':E'.$hi;
+        $commission = $this->agentCommission($price, $quantity);
+        return '=SUMPRODUCT(IFERROR('.$commission.',0),--ISNUMBER('.$price.'),--ISNUMBER('.$quantity.'),'
+            .'IFERROR(--('.$price.'>=0),0),IFERROR(--('.$quantity.'>0),0),'.$eligible.')';
+    }
+
+    private function orderCourierAndOther(int $r): string
+    {
+        return 'IF(T'.$r.'=1,IF(ISNUMBER(I'.$r.'),I'.$r.',0)+IF(ISNUMBER(Y'.$r.'),Y'.$r.',0),0)';
+    }
+
+    private function visibleOrderCostFormula(int $r, bool $includeCommission): string
+    {
+        $commission = $includeCommission ? '+'.$this->agentCommission('H'.$r, 'E'.$r) : '';
+        return '=IF(ISNUMBER(P'.$r.'),P'.$r.'+'.$this->orderCourierAndOther($r).$commission.',"")';
+    }
+
+    private function orderFormulaValues(int $r, bool $includeCommission = false): array
     {
         $active = 'OR(K'.$r.'="ჩასაბარებელი",K'.$r.'="აღებულია",K'.$r.'="ჩაბარებულია")';
         $present = 'OR(D'.$r.'<>"",S'.$r.'<>"")';
         $purchase = 'AND(ISNUMBER(G'.$r.'),G'.$r.'>=0,ISNUMBER(E'.$r.'),E'.$r.'>0)';
         $courier = 'IF(T'.$r.'=1,AND(OR(I'.$r.'="",AND(ISNUMBER(I'.$r.'),I'.$r.'>=0)),OR(Y'.$r.'="",AND(ISNUMBER(Y'.$r.'),Y'.$r.'>=0))),AND(I'.$r.'="",Y'.$r.'=""))';
+        $commission = $includeCommission ? '-'.$this->agentCommission('H'.$r, 'E'.$r) : '';
         return [
             7 => $this->formula($this->unitSaleFormula($r)),
             14 => $this->formula($this->realizationFormula($r)),
             15 => $this->formula('=IF(AND('.$present.','.$active.','.$purchase.'),G'.$r.'*E'.$r.',"")'),
-            16 => $this->formula('=IF(AND(ISNUMBER(O'.$r.'),ISNUMBER(P'.$r.'),'.$courier.'),O'.$r.'-P'.$r.'-IF(T'.$r.'=1,IF(ISNUMBER(I'.$r.'),I'.$r.',0)+IF(ISNUMBER(Y'.$r.'),Y'.$r.',0),0),"")'),
+            16 => $this->formula('=IF(AND(ISNUMBER(O'.$r.'),ISNUMBER(P'.$r.'),'.$courier.'),O'.$r.'-P'.$r.'-'.$this->orderCourierAndOther($r).$commission.',"")'),
             20 => $this->formula('=IF(NOT('.$present.'),"",IF(NOT('.$active.'),"არ ითვლება",IF(AND(ISNUMBER(Q'.$r.'),COUNTIF($S:$S,S'.$r.')=1,COUNTIFS($S:$S,LEFT(S'.$r.',FIND(":line:",S'.$r.')-1)&":line:*",$T:$T,1)=1),"მზადაა","შესავსებია")))'),
             22 => $this->formula('=IF(OR(X'.$r.'<>"",F'.$r.'<>""),IF(OR(X'.$r.'="credo_installment",AND(X'.$r.'="",F'.$r.'="Credo ონლაინ განვადება")),10%,IF(OR(X'.$r.'="bog_installment",X'.$r.'="tbc_installment",AND(X'.$r.'="",OR(F'.$r.'="საქართველოს ბანკის ონლაინ განვადება",F'.$r.'="TBC ბანკის ონლაინ განვადება"))),5%,0%)),"")'),
         ];
@@ -997,7 +1110,7 @@ final class SheetsSyncPlanner
 
     private function writeOrderFormulas(int $id, int $r): void
     {
-        $this->writeValues($id, $r, $this->orderFormulaValues($r));
+        $this->writeValues($id, $r, $this->orderFormulaValues($r, ! $this->isLegacy($id)));
     }
 
     /** Ignore row numbers only when recognizing our old generated formula structure. */
@@ -1011,7 +1124,8 @@ final class SheetsSyncPlanner
         foreach ($this->index() as $ref) {
             $id = $ref['sheet'];
             $row = $ref['row'];
-            $expected = $this->orderFormulaValues($row);
+            $includeCommission = ! $this->isLegacy($id);
+            $expected = $this->orderFormulaValues($row, $includeCommission);
             if ($this->isLegacy($id)) {
                 foreach ($expected as $col => $desired) {
                     $current = $this->cell($id, $row, $col)['formulaValue'] ?? null;
@@ -1031,7 +1145,7 @@ final class SheetsSyncPlanner
                 }
             }
             // The visible tail is display-only. Canonical source and finance columns stay fixed.
-            $expected[25] = $this->formula('=IF(ISNUMBER(P'.$row.'),P'.$row.'+IF(T'.$row.'=1,IF(ISNUMBER(I'.$row.'),I'.$row.',0)+IF(ISNUMBER(Y'.$row.'),Y'.$row.',0),0),"")');
+            $expected[25] = $this->formula($this->visibleOrderCostFormula($row, $includeCommission));
             $expected[26] = $this->formula('=IF(S'.$row.'<>"",IF(ISNUMBER(Q'.$row.'),Q'.$row.',""),"")');
             $expected[27] = $this->formula('=IF(S'.$row.'<>"",L'.$row.',"")');
             $expected[28] = $this->formula('=IF(S'.$row.'<>"",R'.$row.',"")');
@@ -1068,6 +1182,26 @@ final class SheetsSyncPlanner
         $lo = $group['start'];
         $hi = $group['subtotal'] - 1;
         $v = $group['value'];
+        $head = $group['subtotal'];
+        $commissionColumn = self::OPERATOR_COLUMN;
+        $commissionFormula = $this->dailyCommissionFormula($lo, $hi);
+        $label = $this->value($id, $head, $commissionColumn);
+        if ($label !== self::AGENT_COMMISSION) {
+            if (($label !== null && $label !== '') || $this->hasEnteredValue($this->cell($id, $v, $commissionColumn))) {
+                throw new RuntimeException('A daily commission total would replace an existing entry; review the footer.');
+            }
+            $this->writeValues($id, $head, [$commissionColumn => $this->text(self::AGENT_COMMISSION)]);
+            $this->styleDailyCommission($id, $head, $v);
+        }
+        if ($this->value($id, $head, 27) === self::AGENT_COMMISSION) {
+            $old = $this->cell($id, $v, 27);
+            if ($this->hasEnteredValue($old) && $this->generatedShape($old['formulaValue'] ?? '') !== $this->generatedShape($commissionFormula)) {
+                throw new RuntimeException('The previous commission cell contains an unexpected entry; review the footer.');
+            }
+            $this->writeValues($id, $head, [27 => null]);
+            $this->writeValues($id, $v, [27 => null]);
+        }
+        $commission = $this->formula($commissionFormula);
         $statusRange = 'K'.$lo.':K'.$hi;
         $sumActive = fn (string $col): string => implode('+', array_map(fn (string $s): string => 'SUMIFS('.$col.$lo.':'.$col.$hi.','.$statusRange.',"'.$s.'")', self::ACTIVE));
         $ready = 'COUNTIF(U'.$lo.':U'.$hi.',"შესავსებია")=0';
@@ -1080,7 +1214,6 @@ final class SheetsSyncPlanner
         }
         // F/J/K are direct, yellow manual daily inputs. Never write them through the synchronization.
         if ($this->alignedFooter($id, $group['subtotal'])) {
-            $head = $group['subtotal'];
             $needsVisualUpgrade = $this->value($id, $head, 16) !== 'მოგება (მიმდინარე)' || $this->value($id, $head, 17) !== 'სრული ხარჯი';
             if ($needsVisualUpgrade) {
                 $this->writeValues($id, $head, [16 => $this->text('მოგება (მიმდინარე)'), 17 => $this->text('სრული ხარჯი')]);
@@ -1107,10 +1240,11 @@ final class SheetsSyncPlanner
                 14 => $this->formula('='.$sumActive('O')),
                 15 => $this->formula('=IF('.$ready.','.$sumActive('P').',"")'),
                 16 => $this->formula('=O'.$v.'-R'.$v),
-                17 => $this->formula('=SUM(G'.$v.',I'.$v.',F'.$v.',J'.$v.',K'.$v.')+'.$sumActive('Y')),
+                17 => $this->formula('=SUM(G'.$v.',I'.$v.',F'.$v.',J'.$v.',K'.$v.')+'.$sumActive('Y').'+M'.$v),
                 25 => $this->formula('=R'.$v),
-                26 => $this->formula('=Q'.$v)];
-            $this->writeValues($id, $v, $values);
+                26 => $this->formula('=Q'.$v),
+                $commissionColumn => $commission];
+            $this->writeValues($id, $v, $values, isset($this->changedReferences[$id]));
             return;
         }
         $this->writeValues($id, $v, [1 => $this->formula('='.$sumActive('T')),
@@ -1119,7 +1253,8 @@ final class SheetsSyncPlanner
             4 => $this->formula('='.$sumActive('I')),
             6 => $this->formula('=IF('.$ready.','.$sumActive('Q').'-SUM(F'.$v.',J'.$v.',K'.$v.'),"")'),
             7 => $this->formula('=SUMIFS(O'.$lo.':O'.$hi.','.$statusRange.',"ჩაბარებულია")'),
-            8 => $this->formula('='.implode('+', $cash))]);
+            8 => $this->formula('='.implode('+', $cash)),
+            $commissionColumn => $commission], isset($this->changedReferences[$id]));
     }
 
     private function refreshLegacy(int $id): void
@@ -1153,9 +1288,219 @@ final class SheetsSyncPlanner
     {
         $days = array_values($this->monthGroups($id));
         $sum = fn (string $old, ?string $aligned = null): string => $days === [] ? '0' : 'SUM('.implode(',', array_map(fn ($group) => ($aligned !== null && $this->alignedFooter($id, $group['subtotal']) ? $aligned : $old).$group['value'], $days)).')';
-        $expense = $sum('D', 'P').'+'.$sum('E', 'I').'+'.$sum('F').'+'.$sum('J').'+'.$sum('K').'+SUM(SUMIFS(Y:Y,K:K,"ჩასაბარებელი"),SUMIFS(Y:Y,K:K,"აღებულია"),SUMIFS(Y:Y,K:K,"ჩაბარებულია"))';
-        $formula = '="შეკვეთები: "&SUM(T:T)&" / ჩასათვლელი: "&'.$sum('B').'&"  •  რეალიზაცია: "&TEXT('.$sum('C', 'O').',"#,##0.00")&" ₾  •  ხარჯები: "&IF(COUNTIF(U:U,"შესავსებია")=0,TEXT('.$expense.',"#,##0.00")&" ₾","შესავსებია")&"  •  მოგება: "&IF(COUNTIF(U:U,"შესავსებია")=0,TEXT('.$sum('G', 'Q').',"#,##0.00")&" ₾","შესავსებია")';
-        $this->writeValues($id, 4, [0 => $this->formula($formula)]);
+        $commission = $sum('M');
+        $expense = $sum('D', 'P').'+'.$sum('E', 'I').'+'.$sum('F').'+'.$sum('J').'+'.$sum('K').'+'.$commission.'+SUM(SUMIFS(Y:Y,K:K,"ჩასაბარებელი"),SUMIFS(Y:Y,K:K,"აღებულია"),SUMIFS(Y:Y,K:K,"ჩაბარებულია"))';
+        $formula = '="შეკვეთები: "&SUM(T:T)&" / ჩასათვლელი: "&'.$sum('B').'&"  •  რეალიზაცია: "&TEXT('.$sum('C', 'O').',"#,##0.00")&" ₾  •  ხარჯები: "&IF(COUNTIF(U:U,"შესავსებია")=0,TEXT('.$expense.',"#,##0.00")&" ₾","შესავსებია")&"  •  მოგება: "&IF(COUNTIF(U:U,"შესავსებია")=0,TEXT('.$sum('G', 'Q').',"#,##0.00")&" ₾","შესავსებია")&"  •  '.self::AGENT_COMMISSION.': "&TEXT('.$commission.',"#,##0.00")&" ₾"';
+        $this->writeValues($id, 4, [0 => $this->formula($formula)], isset($this->changedReferences[$id]));
+    }
+
+    private function legacyFooterRow(int $id): int
+    {
+        foreach ($this->sheets[$id]['rows'] as $row => $cells) {
+            if (($cells[0]['stringValue'] ?? null) === 'ნაღდი — ადგილზე გადახდა') {
+                return (int) $row;
+            }
+        }
+
+        return 0;
+    }
+
+    private function monthKey(int $id): string
+    {
+        [$month, $year] = explode(' ', $this->title($id), 2);
+        return sprintf('%s-%02d', $year, array_search($month, self::MONTHS, true));
+    }
+
+    private function refreshMonthlyFooter(int $id, string $month, ?array $payrollByMonth): void
+    {
+        $header = null;
+        foreach ($this->sheets[$id]['rows'] as $row => $cells) {
+            if (($cells[0]['stringValue'] ?? '') === self::MONTH_TOTAL) {
+                if ($header !== null) {
+                    throw new RuntimeException('Duplicate month-end total block.');
+                }
+                $header = $row;
+            }
+        }
+        if ($header === null && $payrollByMonth === null) {
+            return; // Existing callers may reconcile positions without the monthly report.
+        }
+        $legacyLabels = [];
+        $days = $this->isLegacy($id) ? [$this->group($id, '2026-11-30')] : array_values($this->monthGroups($id));
+        $dayEnd = $days === [] ? 6 : ($days[count($days) - 1]['value']);
+        if ($this->isLegacy($id)) {
+            $dayEnd = $days[0]['subtotal'];
+            foreach ($this->sheets[$id]['rows'] as $row => $cells) {
+                $label = $cells[0]['stringValue'] ?? null;
+                if ($row > $days[0]['subtotal'] && ($header === null || $row < $header) && $label !== null) {
+                    $legacyLabels[$label] = 'D'.$row;
+                    if ($label === 'ნაღდი — ადგილზე გადახდა') {
+                        $dayEnd = $row;
+                    }
+                }
+            }
+        }
+
+        $payroll = $payrollByMonth[$month] ?? ($header === null ? [] : null);
+        if ($payroll !== null && ! is_array($payroll)) {
+            throw new RuntimeException('Invalid monthly payroll rows.');
+        }
+        $labels = [0 => self::MONTH_TOTAL, 1 => 'შეკვეთები', 2 => 'ნაღდი / ადგილზე', 3 => 'ჩაბარებული რეალიზაცია',
+            4 => 'რაოდენობა', 5 => 'სხვა ხარჯი', 6 => 'შესყიდვის ჯამი', 7 => 'გაყიდვის ჯამი', 8 => 'კურიერი',
+            9 => 'საწვავი / მძღოლი', 10 => 'რეკლამა / ბუსტი', self::OPERATOR_COLUMN => self::AGENT_COMMISSION,
+            14 => 'რეალიზაცია', 25 => 'სრული ხარჯი', 26 => 'მოგება (მიმდინარე)'];
+        if ($header === null) {
+            $header = $dayEnd + 2;
+            $oldTotal = $header + 5 + count($payroll ?? []);
+            $this->insertRows($id, $dayEnd + 1, $oldTotal - $dayEnd);
+            $this->requests[] = ['setDataValidation' => ['range' => $this->grid($id, $header, $oldTotal, 0, self::COLS)]];
+            $this->styleSpacerRow($id, $dayEnd + 1);
+            $this->styleSpacerRow($id, $header + 2);
+            $this->styleMonthlyFooter($id, $header);
+            $newBlock = true;
+        } else {
+            if ($header <= $dayEnd || $this->value($id, $header, 1) !== $labels[1]
+                || $this->value($id, $header + 3, 3) !== self::MONTH_PAYROLL) {
+                throw new RuntimeException('Existing month-end footer changed unexpectedly.');
+            }
+            $oldTotal = $header + 5;
+            while (is_string($this->value($id, $oldTotal, 3)) && ! $this->isPayrollTotal($id, $oldTotal)) {
+                $oldTotal++;
+            }
+            if (! $this->isPayrollTotal($id, $oldTotal)) {
+                throw new RuntimeException('Existing monthly payroll total is missing.');
+            }
+            $newBlock = false;
+        }
+
+        $this->writeValues($id, $header, array_map(fn (string $label): array => $this->text($label), $labels));
+        $this->writeValues($id, $header + 1, $this->monthlyFooterValues($id, $month, $days, $legacyLabels, $header + 1),
+            isset($this->changedReferences[$id]));
+        if ($payroll !== null) {
+            $this->writeMonthlyPayroll($id, $header, $oldTotal, $payroll, $newBlock);
+        }
+    }
+
+    private function monthlyFooterValues(int $id, string $month, array $days, array $legacyLabels, int $valueRow): array
+    {
+        $columns = [1 => 'B', 2 => 'C', 3 => 'D', 4 => 'E', 5 => 'F', 6 => 'G', 7 => 'H', 8 => 'I', 9 => 'J',
+            10 => 'K', self::OPERATOR_COLUMN => 'M', 14 => 'O', 25 => 'Z', 26 => 'AA'];
+        $terms = array_fill_keys(array_keys($columns), []);
+        foreach ($days as $group) {
+            if (! $this->isLegacy($id) && $this->alignedFooter($id, $group['subtotal'])) {
+                $daily = array_map(static fn (string $column): string => $column.$group['value'], $columns);
+            } else {
+                $daily = $this->olderDailyTotals($group, $legacyLabels, $this->isLegacy($id));
+            }
+            foreach ($daily as $column => $term) {
+                $terms[$column][] = $term;
+            }
+        }
+        $values = [0 => $this->number($this->serial($month.'-01'))];
+        foreach ($terms as $column => $entries) {
+            if ($column === 26 && count($entries) !== count($days)) {
+                $values[$column] = $this->formula('=O'.$valueRow.'-Z'.$valueRow);
+            } else {
+                $values[$column] = $this->formula($entries === [] ? '=0' : '=SUM('.implode(',', $entries).')');
+            }
+        }
+        return $values;
+    }
+
+    private function olderDailyTotals(array $group, array $legacyLabels, bool $legacy): array
+    {
+        $lo = $group['start'];
+        $hi = $group['subtotal'] - 1;
+        $v = $group['value'];
+        $status = 'K'.$lo.':K'.$hi;
+        $sum = static fn (string $column): string => 'SUM('.implode(',', array_map(static fn (string $state): string =>
+            'SUMIF('.$status.',"'.$state.'",'.$column.$lo.':'.$column.$hi.')', self::ACTIVE)).')';
+        $unitSales = 'H'.$lo.':H'.$hi;
+        $quantity = 'E'.$lo.':E'.$hi;
+        $sales = 'SUMPRODUCT(IFERROR('.$unitSales.'*'.$quantity.',0),'.implode('+', array_map(static fn (string $state): string =>
+            '('.$status.'="'.$state.'")', self::ACTIVE)).')';
+
+        if ($legacy) {
+            $daily = [1 => $sum('T'), 2 => $legacyLabels['ნაღდი — ადგილზე გადახდა'] ?? '0',
+                3 => $legacyLabels['ჩაბარებული რეალიზაცია'] ?? 'SUMIF('.$status.',"ჩაბარებულია",O'.$lo.':O'.$hi.')',
+                4 => $sum('E'), 5 => $legacyLabels['სხვა დამატებითი ხარჯი'] ?? '0', 6 => $legacyLabels['ასაღები ფასები'] ?? $sum('P'),
+                7 => $sales, 8 => $legacyLabels['კურიერის ხარჯი (I სვეტის ჯამი)'] ?? $sum('I'),
+                9 => $legacyLabels['საწვავი / მძღოლი'] ?? '0', 10 => $legacyLabels['რეკლამა / ბუსტი'] ?? '0',
+                self::OPERATOR_COLUMN => substr($this->dailyCommissionFormula($lo, $hi), 1), 14 => $legacyLabels['მოსალოდნელი რეალიზაცია'] ?? $sum('O')];
+        } else {
+            $daily = [1 => 'B'.$v, 2 => 'I'.$v, 3 => 'H'.$v, 4 => $sum('E'), 5 => 'F'.$v, 6 => $sum('P'),
+                7 => $sales, 8 => 'E'.$v, 9 => 'J'.$v, 10 => 'K'.$v, self::OPERATOR_COLUMN => 'M'.$v, 14 => 'C'.$v];
+        }
+        $daily[25] = 'SUM('.implode(',', array_intersect_key($daily, array_fill_keys([5, 6, 8, 9, 10, self::OPERATOR_COLUMN], true))).','.$sum('Y').')';
+        return $daily;
+    }
+
+    private function styleMonthlyFooter(int $id, int $header): void
+    {
+        $band = array_replace($this->bandStyle(), ['backgroundColor' => $this->color(25, 77, 84)]);
+        $band['textFormat']['fontSize'] = 12;
+        $valueStyle = ['backgroundColor' => $this->color(220, 239, 240), 'textFormat' => ['fontFamily' => 'Arial', 'fontSize' => 13, 'bold' => true,
+            'foregroundColor' => $this->color(37, 51, 66)], 'horizontalAlignment' => 'RIGHT', 'verticalAlignment' => 'MIDDLE'];
+        $this->formatRange($id, $header, $header, 0, self::COLS, $band + ['wrapStrategy' => 'WRAP', 'horizontalAlignment' => 'CENTER', 'verticalAlignment' => 'MIDDLE']);
+        $this->formatRange($id, $header + 1, $header + 1, 0, self::COLS, $valueStyle);
+        $this->rowHeight($id, $header, 51);
+        $this->rowHeight($id, $header + 1, 54);
+        foreach ([[2, 4], [5, 11], [self::OPERATOR_COLUMN, self::OPERATOR_COLUMN + 1], [14, 15], [25, 27]] as [$from, $end]) {
+            $this->formatRange($id, $header + 1, $header + 1, $from, $end, ['numberFormat' => $this->moneyFormat()]);
+        }
+        $this->formatRange($id, $header + 1, $header + 1, 0, 1, ['numberFormat' => ['type' => 'DATE', 'pattern' => 'mm.yyyy'], 'horizontalAlignment' => 'CENTER']);
+        $this->formatRange($id, $header + 1, $header + 1, 26, 27, ['backgroundColor' => $this->color(205, 236, 213)]);
+    }
+
+    private function isPayrollTotal(int $id, int $row): bool
+    {
+        return $this->value($id, $row, 3) === self::PAYROLL_TOTAL && isset($this->cell($id, $row, 4)['formulaValue']);
+    }
+
+    private function writeMonthlyPayroll(int $id, int $header, int $oldTotal, array $payroll, bool $newBlock): void
+    {
+        $first = $header + 5;
+        $total = $first + count($payroll);
+        if ($total > $oldTotal) {
+            $this->insertRows($id, $oldTotal, $total - $oldTotal);
+        }
+        $this->writeValues($id, $header + 3, [3 => $this->text(self::MONTH_PAYROLL)]);
+        $this->writeValues($id, $header + 4, [3 => $this->text(self::OPERATOR_HEADER), 4 => $this->text('შეკვეთები'),
+            5 => $this->text('გაყიდვები საკომისიოსთვის'), 6 => $this->text('საკომისიო 2%')]);
+        foreach (array_values($payroll) as $offset => $entry) {
+            if (! is_string($entry['operator_name'] ?? null) || trim($entry['operator_name']) === ''
+                || ! is_int($entry['orders'] ?? null) || $entry['orders'] < 0 || ! is_int($entry['base_cents'] ?? null)
+                || $entry['base_cents'] < 0 || ! is_int($entry['commission_cents'] ?? null) || $entry['commission_cents'] < 0) {
+                throw new RuntimeException('Invalid monthly payroll entry.');
+            }
+            $this->writeValues($id, $first + $offset, [3 => $this->text($entry['operator_name']), 4 => $this->number($entry['orders']),
+                5 => $this->number($entry['base_cents'] / 100), 6 => $this->number($entry['commission_cents'] / 100)]);
+        }
+        $sum = fn (string $col): array => $this->formula($first === $total ? '=0' : '=SUM('.$col.$first.':'.$col.($total - 1).')');
+        $this->writeValues($id, $total, [3 => $this->text(self::PAYROLL_TOTAL), 4 => $sum('E'), 5 => $sum('F'), 6 => $sum('G')],
+            isset($this->changedReferences[$id]));
+        if ($total < $oldTotal) {
+            for ($row = $total + 1; $row <= $oldTotal; $row++) {
+                $this->writeValues($id, $row, array_fill(3, 4, null));
+            }
+            $this->formatRange($id, $total + 1, $oldTotal, 3, 7, ['backgroundColor' => $this->color(255, 255, 255)]);
+        }
+        if ($newBlock || $total !== $oldTotal) {
+            $band = $this->bandStyle() + ['verticalAlignment' => 'MIDDLE', 'wrapStrategy' => 'WRAP'];
+            $this->formatRange($id, $header + 3, $header + 4, 3, 7, $band);
+            $this->rowHeight($id, $header + 3, 35);
+            $this->rowHeight($id, $header + 4, 37);
+            if ($total > $first) {
+                $this->formatRange($id, $first, $total - 1, 3, 7, ['backgroundColor' => $this->color(247, 250, 252),
+                    'textFormat' => ['fontFamily' => 'Arial', 'fontSize' => 11, 'bold' => false, 'foregroundColor' => $this->color(37, 51, 66)],
+                    'verticalAlignment' => 'MIDDLE', 'wrapStrategy' => 'WRAP']);
+                $this->formatRange($id, $first, $total - 1, 5, 7, ['numberFormat' => $this->moneyFormat()]);
+            }
+            $this->formatRange($id, $total, $total, 3, 7, ['backgroundColor' => $this->color(220, 239, 240),
+                'textFormat' => ['fontFamily' => 'Arial', 'fontSize' => 12, 'bold' => true, 'foregroundColor' => $this->color(37, 51, 66)], 'verticalAlignment' => 'MIDDLE']);
+            $this->formatRange($id, $total, $total, 5, 7, ['numberFormat' => $this->moneyFormat()]);
+            $this->rowHeight($id, $total, 35);
+        }
     }
 
     private function alignedFooterBorders(int $id, int $header, int $value): void
@@ -1185,6 +1530,18 @@ final class SheetsSyncPlanner
         $this->formatRange($id, $value, $value, 26, 27, ['backgroundColor' => $this->color(205, 236, 213)]);
         $border = ['style' => 'SOLID', 'color' => $this->color(126, 164, 168)];
         $this->requests[] = ['updateBorders' => ['range' => $this->grid($id, $header, $value, 25, 27), 'top' => $border, 'bottom' => $border, 'left' => $border, 'right' => $border, 'innerHorizontal' => $border, 'innerVertical' => $border]];
+    }
+
+    private function styleDailyCommission(int $id, int $header, int $value): void
+    {
+        $column = self::OPERATOR_COLUMN;
+        $band = $this->bandStyle();
+        $band['backgroundColor'] = $this->color(36, 91, 99);
+        $band['textFormat']['fontSize'] = 12;
+        $this->formatRange($id, $header, $header, $column, $column + 1, $band + ['wrapStrategy' => 'WRAP', 'horizontalAlignment' => 'CENTER', 'verticalAlignment' => 'MIDDLE']);
+        $this->formatRange($id, $value, $value, $column, $column + 1, ['backgroundColor' => $this->color(220, 239, 240), 'textFormat' => ['fontFamily' => 'Arial', 'fontSize' => 13, 'bold' => true, 'foregroundColor' => $this->color(37, 51, 66)], 'horizontalAlignment' => 'RIGHT', 'verticalAlignment' => 'MIDDLE', 'numberFormat' => $this->moneyFormat()]);
+        $border = ['style' => 'SOLID', 'color' => $this->color(126, 164, 168)];
+        $this->requests[] = ['updateBorders' => ['range' => $this->grid($id, $header, $value, $column, $column + 1), 'top' => $border, 'bottom' => $border, 'left' => $border, 'right' => $border, 'innerHorizontal' => $border]];
     }
 
     /** Insert exactly one date section for the source's first order position on that date. */
@@ -1265,13 +1622,13 @@ final class SheetsSyncPlanner
         $this->writeValues($id, 5, [0 => $this->text('G — შესყიდვის ფასი ერთეულზე · I — კურიერი (ცარიელი = 0) · დღიური ხარჯები — ყვითელი F / J / K.')]);
         $this->formatRange($id, 2, 2, 0, self::COLS, ['textFormat' => ['fontFamily' => 'Arial', 'fontSize' => 16, 'bold' => true, 'foregroundColor' => $this->color(37, 51, 66)]]);
         $this->formatRange($id, 4, 4, 0, self::COLS, $this->bandStyle());
-        $headers = ['თარიღი', 'კლიენტი', 'ტელეფონი', 'ნივთი', 'რაოდ.', 'გადახდის მეთოდი', 'შესყიდვის ფასი', 'გაყიდვის ფასი', 'კურიერის ხარჯი', 'მისამართი', 'სტატუსი', 'მომწოდებელი', 'მომწოდებლის SKU', 'მიწოდება კლიენტისგან (ერთხელ)', 'რეალიზაცია', 'აღების ხარჯი', 'მოგება (დღის ხარჯებამდე)', 'შეკვეთის ნომერი', 'პოზიციის ID', 'პირველი პოზიცია (1/0)', 'შევსება', 'საიტის ფასი ერთეული', 'ონლაინ განვადების დამატება', 'გადახდის კოდი', 'შეკვეთის სხვა ხარჯი (ერთხელ)', 'სრული ხარჯი', 'მოგება (დღის ხარჯებამდე)', 'მომწოდებელი', 'შეკვეთის ნომერი'];
+        $headers = ['თარიღი', 'კლიენტი', 'ტელეფონი', 'ნივთი', 'რაოდ.', 'გადახდის მეთოდი', 'შესყიდვის ფასი', 'გაყიდვის ფასი', 'კურიერის ხარჯი', 'მისამართი', 'სტატუსი', 'მომწოდებელი', self::OPERATOR_HEADER, 'მიწოდება კლიენტისგან (ერთხელ)', 'რეალიზაცია', 'აღების ხარჯი', 'მოგება (დღის ხარჯებამდე)', 'შეკვეთის ნომერი', 'პოზიციის ID', 'პირველი პოზიცია (1/0)', 'შევსება', 'საიტის ფასი ერთეული', 'ონლაინ განვადების დამატება', 'გადახდის კოდი', 'შეკვეთის სხვა ხარჯი (ერთხელ)', 'სრული ხარჯი', 'მოგება (დღის ხარჯებამდე)', 'მომწოდებელი', 'შეკვეთის ნომერი'];
         $this->writeValues($id, 6, array_map(fn ($v) => $this->text($v), $headers));
         $this->formatRange($id, 6, 6, 0, self::COLS, $this->bandStyle() + ['wrapStrategy' => 'WRAP']);
-        foreach ([108, 135, 125, 220, 76, 140, 115, 115, 100, 175, 125, 125, 110, 100, 130, 135, 130, 145, 150, 100, 100, 115, 100, 110, 120, 135, 135, 125, 145] as $col => $width) {
+        foreach ([108, 135, 125, 220, 76, 140, 115, 115, 100, 175, 125, 125, 145, 100, 130, 135, 130, 145, 150, 100, 100, 115, 100, 110, 120, 135, 135, 125, 145] as $col => $width) {
             $this->requests[] = ['updateDimensionProperties' => ['range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => $col, 'endIndex' => $col + 1], 'properties' => ['pixelSize' => $width], 'fields' => 'pixelSize']];
         }
-        foreach ([[11, 14], [15, 25]] as [$a, $b]) {
+        foreach ($this->hiddenDeliveryColumns($id) as [$a, $b]) {
             $this->requests[] = ['updateDimensionProperties' => ['range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => $a, 'endIndex' => $b], 'properties' => ['hiddenByUser' => true], 'fields' => 'hiddenByUser']];
         }
         $this->appendStatusRules($id, 1000, 0, self::COLS);
@@ -1322,12 +1679,13 @@ final class SheetsSyncPlanner
     }
 
     /** Sparse, field-restricted updates; adjacent changed cells coalesce. */
-    private function writeValues(int $id, int $row, array $cells): bool
+    private function writeValues(int $id, int $row, array $cells, bool $rewriteFormulas = false): bool
     {
         $changed = [];
         foreach ($cells as $col => $value) {
             $actual = $this->cell($id, $row, (int) $col);
-            if ($this->sameCell($actual, $value)) {
+            // Sheets can adjust references during earlier moves, inserts, and deletes in this batch.
+            if ($this->sameCell($actual, $value) && ! ($rewriteFormulas && isset($value['formulaValue']))) {
                 continue;
             }
             $changed[(int) $col] = $value;
@@ -1406,12 +1764,42 @@ final class SheetsSyncPlanner
     private function manualStyle(): array { return ['backgroundColor' => $this->color(255, 240, 210), 'textFormat' => ['foregroundColor' => $this->color(124, 66, 21), 'bold' => true]]; }
 
     /** December's existing separate report is a live view of canonical daily blocks. */
+    private function isDecemberCommissionLink(array $cell): bool
+    {
+        $formula = $cell['formulaValue'] ?? '';
+        return in_array($this->generatedShape($formula), ["='დეკემბერი 2026'!M#", "='დეკემბერი 2026'!AB#"], true);
+    }
+
+    private function ensureDecemberCommissionColumn(int $id): void
+    {
+        $label = $this->value($id, 5, 14);
+        if ($label === self::AGENT_COMMISSION) {
+            return;
+        }
+        foreach ($this->sheets[$id]['rows'] as $r => $row) {
+            if ($r >= 5 && $this->hasEnteredValue($row[14] ?? null)) {
+                throw new RuntimeException('December commission would replace an existing summary column; review its layout.');
+            }
+        }
+        $columns = (int) $this->sheets[$id]['properties']['gridProperties']['columnCount'];
+        if ($columns === 14) {
+            $this->requests[] = ['appendDimension' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'length' => 1]];
+            $this->sheets[$id]['properties']['gridProperties']['columnCount']++;
+        }
+        $this->writeValues($id, 5, [14 => $this->text(self::AGENT_COMMISSION)]);
+        $this->formatRange($id, 5, 5, 14, 15, $this->bandStyle() + ['wrapStrategy' => 'WRAP', 'horizontalAlignment' => 'CENTER', 'verticalAlignment' => 'MIDDLE']);
+        $this->formatRange($id, 6, 6, 14, 15, $this->bandStyle() + ['numberFormat' => $this->moneyFormat()]);
+        $last = (int) $this->sheets[$id]['properties']['gridProperties']['rowCount'];
+        $this->formatRange($id, 8, $last, 14, 15, ['numberFormat' => $this->moneyFormat()]);
+        $this->requests[] = ['updateDimensionProperties' => ['range' => ['sheetId' => $id, 'dimension' => 'COLUMNS', 'startIndex' => 14, 'endIndex' => 15], 'properties' => ['pixelSize' => 125, 'hiddenByUser' => false], 'fields' => 'pixelSize,hiddenByUser']];
+    }
+
     private function refreshSeparateDecemberSummary(int $monthId): void
     {
         if ($this->title($monthId) !== 'დეკემბერი 2026') {
             return;
         }
-        $summaryId = 321055282;
+        $summaryId = self::DECEMBER_SUMMARY;
         if (! isset($this->sheets[$summaryId])) {
             $this->warnings[] = 'The existing December daily-summary tab was not available; no other worksheet was repurposed.';
             return;
@@ -1421,6 +1809,7 @@ final class SheetsSyncPlanner
             throw new RuntimeException('December daily-summary worksheet layout changed; review before syncing.');
         }
         $hasOrderOther = in_array($this->value($summaryId, 5, 13), ['შეკვეთის სხვა ხარჯი', 'ბანკის ხარჯი'], true);
+        $this->ensureDecemberCommissionColumn($summaryId);
         $groups = $this->monthGroups($monthId);
         ksort($groups);
         $dateRows = $this->decemberSummaryDateRows($summaryId);
@@ -1461,6 +1850,7 @@ final class SheetsSyncPlanner
                 if ($hasOrderOther) {
                     $this->formatRange($summaryId, $at, $at, 13, 14, ['numberFormat' => $this->moneyFormat()]);
                 }
+                $this->formatRange($summaryId, $at, $at, 14, 15, ['numberFormat' => $this->moneyFormat()]);
                 $this->formatRange($summaryId, $at, $at, 7, 10, $this->manualStyle());
                 $this->formatRange($summaryId, $at, $at, 11, 12, ['backgroundColor' => $this->color(205, 236, 213), 'textFormat' => ['bold' => true, 'foregroundColor' => $this->color(35, 91, 48)]]);
                 $this->rowHeight($summaryId, $at, 26);
@@ -1468,6 +1858,7 @@ final class SheetsSyncPlanner
             }
         }
         // Compute row references only after every insert in both worksheets has completed.
+        $rewriteFormulas = isset($this->changedReferences[$monthId]) || isset($this->changedReferences[$summaryId]);
         $month = "'".str_replace("'", "''", $this->title($monthId))."'!";
         foreach ($groups as $date => $group) {
             $r = $dateRows[$date];
@@ -1489,6 +1880,7 @@ final class SheetsSyncPlanner
                 10 => $this->formula('=IF($M'.$r.'>0,"",'.$sumActive('Q').')'),
                 11 => $this->formula('=IF(ISNUMBER(K'.$r.'),K'.$r.'-SUM(H'.$r.':J'.$r.'),"")'),
                 12 => $this->formula('='.$missing),
+                14 => $this->formula('='.$month.'M'.$footer),
             ];
             if ($hasOrderOther) {
                 $values[13] = $this->formula('=IF($M'.$r.'>0,"",'.$sumActive('Y').')');
@@ -1509,13 +1901,13 @@ final class SheetsSyncPlanner
                 }
                 $values[$summaryCol] = $this->formula('='.$month.$canonicalLetter.$footer);
             }
-            $this->writeValues($summaryId, $r, $values);
+            $this->writeValues($summaryId, $r, $values, $rewriteFormulas);
         }
         if (array_diff_key($dateRows, $groups) !== []) {
             $this->warnings[] = 'Existing December summary dates without a current order-day group were kept; no historical/manual summary row was deleted.';
         }
         $monthly = [];
-        foreach ([1 => 'B', 2 => 'C', 3 => 'D', 4 => 'E', 6 => 'G', 7 => 'H', 8 => 'I', 9 => 'J', 12 => 'M'] as $col => $letter) {
+        foreach ([1 => 'B', 2 => 'C', 3 => 'D', 4 => 'E', 6 => 'G', 7 => 'H', 8 => 'I', 9 => 'J', 12 => 'M', 14 => 'O'] as $col => $letter) {
             $monthly[$col] = $this->formula('=SUM('.$letter.'8:'.$letter.')');
         }
         $guarded = [5 => 'F', 10 => 'K', 11 => 'L'];
@@ -1525,7 +1917,7 @@ final class SheetsSyncPlanner
         foreach ($guarded as $col => $letter) {
             $monthly[$col] = $this->formula('=IF($M6>0,"",SUM('.$letter.'8:'.$letter.'))');
         }
-        $this->writeValues($summaryId, 6, $monthly);
+        $this->writeValues($summaryId, 6, $monthly, $rewriteFormulas);
     }
 
     /** @return array<string,int> Existing summary dates in chronological order; duplicate or corrupt dates fail closed. */
@@ -1632,6 +2024,7 @@ final class SheetsSyncPlanner
             throw new RuntimeException('Unsafe supplier row move; no changes planned.');
         }
         $this->requests[] = ['moveDimension' => ['source' => ['sheetId' => $id, 'dimension' => 'ROWS', 'startIndex' => $from - 1, 'endIndex' => $from], 'destinationIndex' => $to - 1]];
+        $this->changedReferences[$id] = true;
         foreach (['rows', 'notes'] as $kind) {
             $map = $this->sheets[$id][$kind] ?? [];
             $moved = $map[$from] ?? null;

@@ -199,10 +199,9 @@ class Store
         return self::localized([
             'ka' => [
                 'delivery' => ['name' => 'მიწოდება', 'title' => 'მიწოდების პირობები', 'updated' => '18 ნოემბერი, 2026',
-                    'intro' => 'IAPI-ს შეკვეთებს კურიერი მიგიტანთ საქართველოს მასშტაბით. ტარიფი დამოკიდებულია ქალაქზე და ნივთის ზომაზე.',
+                    'intro' => 'IAPI-ს შეკვეთებს კურიერი მიგიტანთ საქართველოს მასშტაბით.',
                     'sections' => [
                         ['h' => 'ვადები', 'p' => 'თბილისში შეკვეთა მიწოდდება 2 სამუშაო დღის ვადაში, რეგიონში 3-7 სამუშაო დღეში.'],
-                        ['h' => 'ტარიფი', 'p' => 'მიწოდების ფასი ქალაქზეა დამოკიდებული:', 'list' => self::feeLines('უფასო')],
                         ['h' => 'დიდი ნივთები', 'p' => 'დიდი ზომის ან მძიმე ნივთის მიწოდება შეიძლება მეტი ღირდეს. ზუსტ თანხას ოპერატორი შეკვეთის დადასტურებისას გეტყვით, გადახდამდე. რეგიონებში ხელმისაწვდომია მხოლოდ სტანდარტული მიწოდების სერვისი.'],
                     ]],
                 'returns' => ['name' => 'დაბრუნება', 'title' => 'დაბრუნება და გაცვლა', 'updated' => '1 დეკემბერი, 2026',
@@ -218,10 +217,9 @@ class Store
             ],
             'en' => [
                 'delivery' => ['name' => 'Delivery', 'title' => 'Delivery terms', 'updated' => '18 November 2026',
-                    'intro' => 'IAPI orders are delivered by courier across Georgia. The rate depends on the city and on the size of the item.',
+                    'intro' => 'IAPI orders are delivered by courier across Georgia.',
                     'sections' => [
                         ['h' => 'Timing', 'p' => 'Orders arrive within 2 working days in Tbilisi and in 3—7 working days in the regions.'],
-                        ['h' => 'Rates', 'p' => 'The delivery price depends on the city:', 'list' => self::feeLines('free')],
                         ['h' => 'Large items', 'p' => 'Delivering a large or heavy item can cost more. The operator tells you the exact amount when confirming the order, before you pay. Only standard delivery is available in the regions.'],
                     ]],
                 'returns' => ['name' => 'Returns', 'title' => 'Returns and exchanges', 'updated' => '1 December 2026',

@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\Delivery\DeliveryCalculator;
 use App\Services\Facebook\Pixel;
+use App\Services\Orders\OrderDeliveryRoute;
 use App\Services\Orders\OrderLines;
 use App\Support\Catalog;
 use App\Support\Figure;
@@ -30,16 +31,25 @@ trait EditsOrder
 
     public string $email = '';
 
+    #[Locked]
     public string $delivery = 'courier';
 
     public ?int $cityId = null;
 
     public string $address = '';
 
-    public bool $isRegional = false;
+    public string $completionAddress = '';
+
+    public string $deliveryRoute = '';
 
     #[Locked]
     public string $savedAddress = '';
+
+    #[Locked]
+    public string $savedComment = '';
+
+    #[Locked]
+    public float $savedShipping = 0.0;
 
     public string $comment = '';
 
@@ -68,9 +78,9 @@ trait EditsOrder
         $this->delivery = $order->delivery ?: 'courier';
         $this->cityId = $order->delivery_city_id;
         $this->address = (string) $order->address;
-        $this->savedAddress = $this->address;
-        $this->isRegional = (bool) $order->is_regional;
-        $this->comment = (string) $order->comment;
+        $this->completionAddress = $this->savedAddress = $this->address;
+        $this->deliveryRoute = OrderDeliveryRoute::selectedFor($order);
+        $this->comment = $this->savedComment = (string) $order->comment;
         $this->payment = (string) $order->payment;
         $this->paymentBank = (string) $order->payment_bank;
 
@@ -87,6 +97,7 @@ trait EditsOrder
         }
 
         $this->shippingOverride = (string) $order->shipping;
+        $this->savedShipping = (float) $order->shipping;
     }
 
     public function updatedAddress(): void
@@ -139,6 +150,9 @@ trait EditsOrder
 
         $this->order = $order;
         if ($this->delivery === 'courier' && $order->delivery === 'courier') {
+            if ($this->completionAddress === $this->savedAddress) {
+                $this->completionAddress = (string) $order->address;
+            }
             $this->address = (string) $order->address;
             $this->savedAddress = $this->address;
             $this->resetValidation('address');
@@ -147,7 +161,7 @@ trait EditsOrder
         return true;
     }
 
-    protected function addressForSave(Order $order): ?string
+    protected function addressForSave(Order $order, string $field = 'address'): ?string
     {
         if ($this->delivery !== 'courier') {
             if ((string) $order->address !== $this->savedAddress) {
@@ -157,17 +171,18 @@ trait EditsOrder
             return null;
         }
 
+        $address = $this->{$field};
         // An untouched old tab must preserve an address corrected elsewhere.
-        if ($this->address === $this->savedAddress) {
+        if ($address === $this->savedAddress) {
             return $order->address;
         }
 
         if ((string) $order->address !== $this->savedAddress
-            && (string) $order->address !== $this->address) {
-            throw ValidationException::withMessages(['address' => __('order_address.conflict')]);
+            && (string) $order->address !== $address) {
+            throw ValidationException::withMessages([$field => __('order_address.conflict')]);
         }
 
-        return $this->address;
+        return $address;
     }
 
     /*
@@ -253,28 +268,6 @@ trait EditsOrder
                 'from' => $before ?: '—', 'to' => $order->payment_bank ?: '—',
             ]),
         ]);
-    }
-
-    /* Saved on the click, like the address: the flag only sorts the order
-       for whoever sends it out, so it needs no "save" of its own. */
-    public function updatedIsRegional(): void
-    {
-        abort_unless(auth()->user()?->isStaff(), 403);
-
-        if (! $this->editable()) {
-            $this->isRegional = (bool) $this->order->is_regional;
-
-            return;
-        }
-
-        $this->order->update(['is_regional' => $this->isRegional]);
-        $this->order->events()->create([
-            'user_id' => auth()->id(),
-            'type' => 'note',
-            'note' => __($this->isRegional ? 'admin.order_regional_on' : 'admin.order_regional_off'),
-        ]);
-
-        $this->dispatch('toast', message: __('admin.saved'));
     }
 
     public function editable(): bool
@@ -434,6 +427,7 @@ trait EditsOrder
             'shipping' => $shipping,
             'total' => round((float) $this->order->subtotal + $shipping, 2),
         ]);
+        $this->savedShipping = $shipping;
 
         $this->order->events()->create([
             'user_id' => auth()->id(),
@@ -526,7 +520,6 @@ trait EditsOrder
                 'name' => $this->name,
                 'phone' => $this->phone,
                 'email' => $this->email ?: null,
-                'delivery' => $this->delivery,
                 'delivery_city_id' => $city?->id,
                 'city' => $city?->name,
                 'address' => $address,

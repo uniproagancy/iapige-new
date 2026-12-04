@@ -45,10 +45,6 @@ class Create extends Component
 
     public ?int $cityId = null;
 
-    public string $address = '';
-
-    public bool $isRegional = false;
-
     public string $comment = '';
 
     public ?string $shippingOverride = null;
@@ -167,17 +163,13 @@ class Create extends Component
                 'phone' => ['required', 'string', 'min:9', 'max:32'],
                 'email' => ['nullable', 'email', 'max:120'],
             ],
-            'delivery' => array_merge([
-                'delivery' => ['required', 'in:courier,pickup'],
-                'isRegional' => ['boolean'],
+            'delivery' => [
+                'delivery' => ['required', 'in:courier'],
                 'comment' => ['nullable', 'string', 'max:1000'],
                 'shippingOverride' => ['nullable', 'numeric', 'min:0', 'max:9999'],
-            ], $this->delivery === 'courier' ? [
-                /* Nobody picks a city any more; one only arrives with a
-                   customer's saved address. */
+                // A linked customer's saved city can still determine the delivery fee.
                 'cityId' => ['nullable', 'exists:delivery_cities,id'],
-                'address' => ['required', 'string', 'min:5', 'max:160'],
-            ] : []),
+            ],
 
             'payment' => [
                 'payment' => ['required', 'string', 'exists:payment_methods,code'],
@@ -221,17 +213,13 @@ class Create extends Component
         $this->email = (string) $user->email;
         $this->customerSearch = '';
 
-        $address = UserAddress::where('user_id', $user->id)->orderByDesc('is_default')->first();
-
-        if ($address) {
-            $this->cityId = $address->city_id;
-            $this->address = (string) $address->address;
-        }
+        $this->cityId = UserAddress::where('user_id', $user->id)->orderByDesc('is_default')->value('city_id');
     }
 
     public function forgetCustomer(): void
     {
         $this->userId = null;
+        $this->cityId = null;
     }
 
     public function found()
@@ -442,8 +430,7 @@ class Create extends Component
             'delivery' => $this->delivery,
             'delivery_city_id' => $city?->id,
             'city' => $city?->name,
-            'address' => $this->delivery === 'courier' ? $this->address : null,
-            'is_regional' => $this->isRegional,
+            'address' => null,
             'comment' => $this->comment ?: null,
             'payment' => $this->payment,
             'payment_bank' => $this->payment === 'transfer' ? (trim($this->paymentBank) ?: null) : null,

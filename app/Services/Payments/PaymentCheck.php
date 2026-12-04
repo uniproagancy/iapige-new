@@ -5,6 +5,7 @@ namespace App\Services\Payments;
 use App\Models\Order;
 use App\Models\PaymentTransaction;
 use App\Support\Redact;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /*
@@ -20,11 +21,16 @@ class PaymentCheck
 
     public function ask(Order $order): array
     {
-        $transaction = $order->transactions()
-            ->whereIn('status', [PaymentTransaction::PENDING, PaymentTransaction::FAILED])
-            ->latest('id')
-            ->first();
+        $order = $order->fresh();
+        if (! $order || $order->status === Order::CANCELLED) {
+            return $this->no(__('admin.pay_no_transaction'));
+        }
 
+        return $this->askAttempt($order, app(InstallmentBankReply::class)->latestTransaction($order));
+    }
+
+    private function askAttempt(Order $order, ?PaymentTransaction $transaction): array
+    {
         if (! $transaction) {
             return $this->no(__('admin.pay_no_transaction'));
         }
@@ -33,8 +39,22 @@ class PaymentCheck
             return $this->no(__('admin.pay_no_driver', ['driver' => $transaction->driver]));
         }
 
+        $provider = $this->payments->driver($transaction->driver);
+        $checked = clone $transaction;
+        $active = in_array($transaction->status, [PaymentTransaction::PENDING, PaymentTransaction::FAILED], true);
         try {
-            $paid = $this->payments->driver($transaction->driver)->confirm($transaction);
+            // Some providers expose a read-only refresh for already paid or
+            // historical attempts. Never settle such an informational lookup.
+            if ((! $active || $order->is_paid) && is_callable([$provider, 'refreshBankReply'])) {
+                $provider->refreshBankReply($transaction);
+
+                return $this->lastReply($order, $transaction->fresh());
+            }
+            if (! $active) {
+                return $this->lastReply($order, $transaction);
+            }
+
+            $paid = $provider->confirm($transaction);
         } catch (\Throwable $e) {
             Log::channel('payments')->warning('manual check failed', [
                 'order' => $order->number,
@@ -47,23 +67,73 @@ class PaymentCheck
         }
 
         if ($paid) {
-            $this->payments->settle($transaction, true);
+            if (! $this->settleCurrentAttempt($order, $checked)) {
+                return $this->no(__('admin.pay_check_failed'));
+            }
 
             return ['paid' => true, 'message' => __('admin.pay_confirmed'), 'type' => 'success'];
         }
 
-        /* Not confirmed is not the same as refused. Only a provider that has
-           actually closed the application takes it out of the queue; anything
-           else stays pending for the sweeper to ask again. */
-        $transaction->refresh();
+        return $this->lastReply($order, $transaction->fresh());
+    }
+
+    private function lastReply(Order $order, PaymentTransaction $transaction): array
+    {
+        if (InstallmentBankStatus::supportsReplyDriver($transaction->driver)) {
+            $bankStatus = InstallmentBankStatus::fromTransaction($transaction, $order->number);
+
+            return $this->no($bankStatus !== null
+                ? __('installment_bank.last_reply', ['status' => InstallmentBankStatus::labelFor($bankStatus, $transaction)])
+                : __('admin.pay_not_yet'));
+        }
 
         if (in_array($transaction->status, [PaymentTransaction::CANCELLED, PaymentTransaction::FAILED], true)) {
             return $this->no(__('admin.pay_refused'));
         }
 
-        $transaction->update(['checked_at' => now()]);
-
         return $this->no(__('admin.pay_not_yet'));
+    }
+
+    private function settleCurrentAttempt(Order $checkedOrder, PaymentTransaction $checked): bool
+    {
+        $order = $checkedOrder->fresh();
+        if (! $this->sameCurrentAttempt($order, $checkedOrder, $checked)) {
+            return false;
+        }
+        $current = $checked->fresh();
+        if (! $current || ! in_array($current->status, [PaymentTransaction::PENDING, PaymentTransaction::FAILED], true)
+            || ! $this->sameReference($current, $checked)) {
+            return false;
+        }
+
+        // Keep settlement's own transaction and post-commit hooks unchanged.
+        // An already recorded payment must not emit another Purchase.
+        if (! $order->is_paid) {
+            $current->setRelation('order', $order);
+            $this->payments->settle($current, true);
+        }
+
+        return true;
+    }
+
+    private function sameCurrentAttempt(?Order $order, Order $checkedOrder, PaymentTransaction $checked): bool
+    {
+        if (! $order || $order->status === Order::CANCELLED
+            || $order->payment !== $checkedOrder->payment || $order->number !== $checkedOrder->number) {
+            return false;
+        }
+        $latest = app(InstallmentBankReply::class)->latestTransaction($order);
+
+        return $latest !== null && (int) $latest->getKey() === (int) $checked->getKey()
+            && $this->sameReference($latest, $checked);
+    }
+
+    private function sameReference(PaymentTransaction $current, PaymentTransaction $checked): bool
+    {
+        return (int) $current->order_id === (int) $checked->order_id
+            && $current->driver === $checked->driver
+            && $current->external_id === $checked->external_id
+            && data_get($current->request, 'installment_type') === data_get($checked->request, 'installment_type');
     }
 
     /*
@@ -78,7 +148,13 @@ class PaymentCheck
      */
     public function release(Order $order): array
     {
-        $answer = $this->ask($order);
+        $order = $order->fresh();
+        if (! $order || $order->status === Order::CANCELLED) {
+            return $this->no(__('admin.pay_no_transaction'));
+        }
+        $transaction = app(InstallmentBankReply::class)->latestTransaction($order);
+        $checked = $transaction ? clone $transaction : null;
+        $answer = $this->askAttempt($order, $transaction);
 
         if ($answer['paid']) {
             return $answer;
@@ -86,36 +162,40 @@ class PaymentCheck
 
         /* The bank did not answer at all -- no driver, no reply. Nothing is
            let go on a silence. */
-        if (in_array($answer['message'], [__('admin.pay_check_failed'), __('admin.pay_no_driver', ['driver' => $this->driverOf($order)])], true)) {
+        if (! $transaction || in_array($answer['message'], [__('admin.pay_check_failed'), __('admin.pay_no_driver', ['driver' => $transaction->driver])], true)) {
             return $answer;
         }
 
-        $pending = $order->transactions()
-            ->where('status', PaymentTransaction::PENDING)
-            ->latest('id')
-            ->first();
+        $released = DB::transaction(function () use ($order, $checked): bool {
+            // Match PaymentManager::settle()'s transaction -> order lock order.
+            $pending = PaymentTransaction::query()->whereKey($checked->getKey())->lockForUpdate()->first();
+            $currentOrder = Order::query()->whereKey($order->getKey())->lockForUpdate()->first();
+            if (! $this->sameCurrentAttempt($currentOrder, $order, $checked) || $currentOrder->is_paid) {
+                return false;
+            }
+            if (! $pending || $pending->status !== PaymentTransaction::PENDING || ! $this->sameReference($pending, $checked)) {
+                return false;
+            }
+            $pending->update(['status' => PaymentTransaction::CANCELLED, 'checked_at' => now()]);
+            $currentOrder->events()->create([
+                'user_id' => auth()->id(),
+                'type' => 'payment',
+                'note' => __('order.payment_attempt_released', ['driver' => $pending->driver]),
+            ]);
 
-        if (! $pending) {
+            return true;
+        }, 3);
+
+        if (! $released) {
             return $answer;
         }
-
-        $pending->update(['status' => PaymentTransaction::CANCELLED, 'checked_at' => now()]);
-
-        $order->events()->create([
-            'user_id' => auth()->id(),
-            'type' => 'payment',
-            'note' => __('order.payment_attempt_released', ['driver' => $pending->driver]),
-        ]);
 
         return ['paid' => false, 'message' => __('admin.pay_released'), 'type' => 'success'];
     }
 
     protected function driverOf(Order $order): string
     {
-        return (string) $order->transactions()
-            ->whereIn('status', [PaymentTransaction::PENDING, PaymentTransaction::FAILED])
-            ->latest('id')
-            ->value('driver');
+        return (string) app(InstallmentBankReply::class)->latestTransaction($order)?->driver;
     }
 
     protected function no(string $message): array

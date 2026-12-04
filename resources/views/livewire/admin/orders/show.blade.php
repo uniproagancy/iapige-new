@@ -34,12 +34,68 @@
         ->take(2)
         ->map(fn ($word) => mb_strtoupper(mb_substr($word, 0, 1)))
         ->implode('') ?: '?';
+
+    $completingOrder = $delivery === 'courier' && $status === \App\Models\Order::COMPLETED
+        && $order->status !== \App\Models\Order::COMPLETED && $this->editable();
 @endphp
 
 <div x-data="{
         addressNavigationPending: false,
         addressNavigationBypass: false,
+        outcomeNavigationBlocked: false,
+        outcomePageUrl: '',
+        outcomeHistoryKey: null,
+        restoringOutcomePage: false,
+        init() {
+            this.outcomePageUrl = window.location.href;
+            this.outcomeHistoryKey = window.navigation?.currentEntry?.key ?? null;
+        },
+        showOutcomeWarning() {
+            this.outcomeNavigationBlocked = true;
+            this.$nextTick(() => {
+                this.$refs.outcomeSelect?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                this.$refs.outcomeSelect?.focus({ preventScroll: true });
+            });
+        },
+        restoreOutcomePage(event) {
+            if (window.location.href === this.outcomePageUrl) {
+                if (this.restoringOutcomePage) {
+                    event.stopImmediatePropagation();
+                    this.restoringOutcomePage = false;
+                }
+                return;
+            }
+            if (!$wire.mustRecordOutcome) return;
+
+            // Stop Livewire's history listener before it swaps the order or its cached entry.
+            event.stopImmediatePropagation();
+            this.showOutcomeWarning();
+            if (this.restoringOutcomePage) return;
+
+            if (this.outcomeHistoryKey && window.navigation?.traverseTo) {
+                this.restoringOutcomePage = true;
+                const traversal = window.navigation.traverseTo(this.outcomeHistoryKey);
+                traversal.committed.catch(() => {});
+                traversal.finished.catch(() => {
+                    this.restoringOutcomePage = false;
+                    if (this.$el.isConnected && window.location.href !== this.outcomePageUrl) {
+                        this.returnToOrderFromBack();
+                    }
+                });
+            } else {
+                this.returnToOrderFromBack();
+            }
+        },
+        returnToOrderFromBack() {
+            this.restoringOutcomePage = true;
+            window.history.forward();
+        },
         async leaveWithAddress(event) {
+            if ($wire.mustRecordOutcome) {
+                event.preventDefault();
+                this.showOutcomeWarning();
+                return;
+            }
             if (this.addressNavigationBypass || $wire.delivery !== 'courier'
                 || $wire.address === $wire.savedAddress) return;
             event.preventDefault();
@@ -60,7 +116,8 @@
         }
     }"
     x-on:livewire:navigate.document="leaveWithAddress($event)"
-    x-on:beforeunload.window="if ($wire.delivery === 'courier' && $wire.address !== $wire.savedAddress) { $event.preventDefault(); $event.returnValue = ''; }">
+    x-on:popstate.window.capture="restoreOutcomePage($event)"
+    x-on:beforeunload.window="if ($wire.mustRecordOutcome || ($wire.delivery === 'courier' && $wire.address !== $wire.savedAddress)) { $event.preventDefault(); $event.returnValue = ''; }">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-2">
         <div class="d-flex align-items-center gap-1">
             <a class="btn btn-sm btn-icon btn-outline-secondary"
@@ -72,8 +129,11 @@
             <h4 class="mb-0">#{{ $order->number }}</h4>
 
             <span class="badge rounded-pill badge-light-{{ $tone[$order->status] ?? 'secondary' }}">
-                {{ $statuses[$order->status] ?? $order->status }}
+                {{ $order->status === 'viewed' ? __('order_lead.result_required') : ($statuses[$order->status] ?? $order->status) }}
             </span>
+            @if ($queuePickup?->user)
+                <small class="text-muted">{{ __('order_lead.opened') }} {{ $queuePickup->user->name }} · {{ $queuePickup->created_at->format('d.m H:i') }}</small>
+            @endif
             {{-- a method that has since been removed still has orders behind it --}}
             @php($method = \App\Models\PaymentMethod::withTranslation()->where('code', $order->payment)->first())
 
@@ -83,10 +143,13 @@
 
             @if ($order->payment === 'cash')
                 <span class="badge rounded-pill badge-light-{{ $fulfillment?->hasCashReceipt() ? 'success' : 'warning' }}">{{ $fulfillment?->hasCashReceipt() ? __('delivery.cash_received') : __('delivery.cash_pending') }}</span>
-            @elseif ($order->is_paid)
-                <span class="badge rounded-pill badge-light-success">{{ __('admin.paid') }}</span>
             @else
-                <span class="badge rounded-pill badge-light-danger">{{ __('admin.unpaid') }}</span>
+                @if ($bankReply['summary'] ?? null)
+                    @include('livewire.admin.orders.partials.installment-bank-reply', ['reply' => $bankReply])
+                @endif
+                <span class="badge rounded-pill badge-light-{{ $order->is_paid ? 'success' : 'danger' }}">
+                    {{ __('admin.'.($order->is_paid ? 'paid' : 'unpaid')) }}
+                </span>
             @endif
 
             @if ($order->completedBy)
@@ -126,7 +189,7 @@
                 {!! $icon('file', 'me-25') !!}{{ __('admin.invoice_download') }}
             </a>
 
-            @if ($this->editable())
+            @if ($this->editable() && ! $completingOrder)
                 <button type="button" class="btn btn-sm btn-primary"
                         wire:click="save" wire:loading.attr="disabled" wire:target="save">
                     {!! $icon('check', 'me-25') !!}{{ __('admin.order_save_changes') }}
@@ -415,20 +478,121 @@
                         @endif
                     @endif
 
-                    <select class="form-select mb-1" wire:model.live="status"
-                            @disabled($order->status === \App\Models\Order::CANCELLED)>
-                        @foreach ($statuses as $value => $label)
-                            <option value="{{ $value }}">{{ $label }}</option>
-                        @endforeach
-                    </select>
+                    <div id="order-outcome-warning" class="alert alert-warning p-1 mb-1"
+                         role="alert" aria-live="assertive" x-show="outcomeNavigationBlocked && $wire.mustRecordOutcome" style="display:none">
+                        {{ __('order_lead.record_status_to_leave') }}
+                    </div>
+                    <fieldset id="orderOutcome" x-ref="outcomeSelect" tabindex="-1"
+                              class="mb-1" role="radiogroup" aria-labelledby="orderOutcomeLegend"
+                              x-bind:aria-describedby="outcomeNavigationBlocked && $wire.mustRecordOutcome ? 'order-outcome-warning' : null"
+                              aria-required="true" @disabled($order->status === \App\Models\Order::CANCELLED)>
+                        <legend id="orderOutcomeLegend" class="form-label float-none w-auto mb-50">
+                            {{ __('order_lead.record_outcome') }}
+                        </legend>
+                        <div class="row g-1">
+                            @foreach ($outcomeStatuses as $value => $label)
+                                <div class="col-12 col-sm-6 col-lg-12 col-xl-6" wire:key="order-outcome-{{ $value }}">
+                                    <label for="orderOutcome-{{ $value }}"
+                                           @class(['d-flex align-items-start gap-50 border rounded p-50 h-100',
+                                               'border-primary bg-light-primary' => $status === $value])
+                                           style="cursor:pointer">
+                                        <input id="orderOutcome-{{ $value }}" type="radio" name="orderOutcome"
+                                               class="form-check-input mt-25 flex-shrink-0" value="{{ $value }}"
+                                               wire:model.live="status" @checked($status === $value) required>
+                                        <span>{{ $label }}</span>
+                                    </label>
+                                </div>
+                            @endforeach
+                        </div>
+                    </fieldset>
                     @error('status') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
+                    @if ($currentFollowupAt ?? null)
+                        <small class="d-block text-muted mb-1">
+                            {{ __('order_lead.callback_due', ['at' => $currentFollowupAt->copy()->timezone('Asia/Tbilisi')->format('d.m.Y H:i')]) }}
+                        </small>
+                    @elseif ($order->status === 'calllater')
+                        <small class="d-block text-warning mb-1">{{ __('order_lead.callback_unscheduled') }}</small>
+                    @endif
+                    @if ($status === 'calllater')
+                        <div class="row g-1">
+                            <div class="col-12 col-sm-7 col-lg-12 col-xl-7">
+                                <label class="form-label" for="orderFollowupDate">{{ __('order_lead.callback_date') }}</label>
+                                <input id="orderFollowupDate" type="date"
+                                       class="form-control @error('followupDate') is-invalid @enderror"
+                                       wire:model="followupDate" required aria-required="true">
+                                @error('followupDate') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                            <div class="col-12 col-sm-5 col-lg-12 col-xl-5">
+                                <label class="form-label" for="orderFollowupTime">{{ __('order_lead.callback_time') }}</label>
+                                <input id="orderFollowupTime" type="text"
+                                       class="form-control @error('followupTime') is-invalid @enderror"
+                                       wire:model="followupTime" placeholder="{{ __('order_lead.callback_time_placeholder') }}"
+                                       maxlength="5" autocomplete="off" spellcheck="false" required aria-required="true"
+                                       aria-describedby="orderFollowupTimeHelp">
+                                @error('followupTime') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            </div>
+                        </div>
+                        <small id="orderFollowupTimeHelp" class="d-block text-muted mt-50">{{ __('order_lead.callback_time_format') }}</small>
+                        @error('followupAt') <div class="text-danger small mt-50">{{ $message }}</div> @enderror
+                        <small class="d-block text-muted mt-50 mb-1">{{ __('order_lead.reminder_calllater') }}</small>
+                    @elseif ($status === 'noanswer')
+                        <small class="d-block text-muted mb-1">{{ __('order_lead.reminder_noanswer') }}</small>
+                    @endif
+                    @if ($status === 'cancelled' && $order->status !== \App\Models\Order::CANCELLED)
+                        <label class="form-label" for="orderCancelReason">{{ __('order_lead.cancel_reason_required') }}</label>
+                        <textarea id="orderCancelReason" class="form-control mb-1 @error('note') is-invalid @enderror"
+                                  rows="3" wire:model="note" maxlength="2000" required aria-required="true"></textarea>
+                        @error('note') <div class="invalid-feedback d-block mb-1">{{ $message }}</div> @enderror
+                    @endif
                     @error('paymentBank') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
                     @error('transferPayment') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
                     @error('cashApproval') <div class="alert alert-danger p-1">{{ $message }}</div> @enderror
+                    @if ($completingOrder)
+                        <div id="completionDelivery" class="border rounded p-1 mb-1">
+                            <h5 class="mb-1">{{ __('admin.delivery') }}</h5>
+                            <fieldset id="orderDeliveryRoute" class="mb-1" role="radiogroup" tabindex="-1"
+                                      aria-labelledby="orderDeliveryRouteLegend" aria-required="true"
+                                      @error('deliveryRoute') aria-invalid="true" aria-describedby="orderDeliveryRouteError" @enderror>
+                                <legend id="orderDeliveryRouteLegend" class="form-label float-none w-auto mb-50">
+                                    {{ __('order_delivery_route.label') }}
+                                    <small class="text-danger ms-25">{{ __('order_delivery_route.required_label') }}</small>
+                                </legend>
+                                <div class="row g-1">
+                                    @foreach (['courier', 'postal'] as $route)
+                                        <div class="col-6" wire:key="order-delivery-route-{{ $route }}">
+                                            <label for="orderDeliveryRoute-{{ $route }}"
+                                                   @class(['d-flex align-items-start gap-50 border rounded p-50 h-100', 'border-primary bg-light-primary' => $deliveryRoute === $route])
+                                                   style="cursor:pointer">
+                                                <input id="orderDeliveryRoute-{{ $route }}" type="radio" name="orderDeliveryRoute"
+                                                       class="form-check-input mt-25 flex-shrink-0" value="{{ $route }}"
+                                                       wire:model="deliveryRoute" @checked($deliveryRoute === $route) required>
+                                                <span>{{ __('order_delivery_route.'.$route) }}</span>
+                                            </label>
+                                        </div>
+                                    @endforeach
+                                </div>
+                                @error('deliveryRoute') <div id="orderDeliveryRouteError" class="text-danger small mt-50" role="alert">{{ $message }}</div> @enderror
+                            </fieldset>
+                            <label class="form-label" for="completionAddress">{{ __('checkout.address') }}</label>
+                            <input id="completionAddress" type="text"
+                                   class="form-control @error('completionAddress') is-invalid @enderror"
+                                   wire:model="completionAddress" maxlength="255">
+                            @error('completionAddress') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            <label class="form-label mt-1" for="completionShipping">{{ __('order_delivery_route.courier_fee') }}</label>
+                            <input id="completionShipping" type="number" step="0.01" min="0"
+                                   class="form-control @error('shippingOverride') is-invalid @enderror"
+                                   wire:model="shippingOverride">
+                            @error('shippingOverride') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            <label class="form-label mt-1" for="completionComment">{{ __('checkout.comment') }}</label>
+                            <textarea id="completionComment" rows="2" class="form-control @error('comment') is-invalid @enderror"
+                                      wire:model="comment"></textarea>
+                            @error('comment') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+                    @endif
 
                     <button type="button" class="btn btn-primary w-100"
                             wire:click="changeStatus" wire:loading.attr="disabled" wire:target="changeStatus,restoreOrder"
-                            @disabled($status === $order->status || $order->status === \App\Models\Order::CANCELLED)>
+                            @disabled($status === '' || $order->status === \App\Models\Order::CANCELLED)>
                         {{ __('admin.save') }}
                     </button>
                     @if ($order->status === \App\Models\Order::CANCELLED)
@@ -446,12 +610,6 @@
                                 <span wire:loading wire:target="askBank">{{ __('admin.pay_asking') }}</span>
                             </button>
 
-                            <small class="d-block text-muted mt-50">
-                                {{ __('admin.pay_last_checked', [
-                                    'driver' => $transaction->driver,
-                                    'when' => $transaction->checked_at?->diffForHumans() ?: __('admin.pay_never_checked'),
-                                ]) }}
-                            </small>
                         @endif
 
                         @if($order->payment !== 'cash')
@@ -489,7 +647,10 @@
                     @error('payment') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     @if($payment === 'transfer')
                         <label class="form-label mt-1" for="orderPaymentBank">{{ __('delivery.payment_bank') }}</label>
-                        <input id="orderPaymentBank" class="form-control @error('paymentBank') is-invalid @enderror" wire:model="paymentBank" maxlength="120">
+                        @include('livewire.admin.orders.partials.payment-bank-select', [
+                            'bankInputId' => 'orderPaymentBank',
+                            'recordedPaymentBank' => $order->payment_bank,
+                        ])
                         @error('paymentBank') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         <small class="d-block text-muted mt-50">{{ __('delivery.transfer_bank_completion_help') }}</small>
                     @endif
@@ -623,49 +784,41 @@
                 </div>
             </div>
 
-            <div class="card">
-                <div class="card-header">
-                    <h4 class="card-title mb-0">{{ __('admin.delivery') }}</h4>
+            @if ($order->status === \App\Models\Order::COMPLETED || ! $this->editable())
+                <div class="card">
+                    <div class="card-header">
+                        <h4 class="card-title mb-0">{{ __('admin.delivery') }}</h4>
 
-                    <div class="form-check mb-0">
-                        <input id="orderRegional" type="checkbox" class="form-check-input"
-                               wire:model.live="isRegional" @disabled(! $this->editable())>
-                        <label class="form-check-label" for="orderRegional">{{ __('admin.order_regional') }}</label>
+                    </div>
+
+                    <div class="card-body">
+                        @if ($delivery === 'courier')
+                            {{-- no city to pick: the address says where it goes --}}
+                            <label class="form-label mt-1" for="orderAddress">{{ __('checkout.address') }}</label>
+                            <input type="text" id="orderAddress" class="form-control @error('address') is-invalid @enderror"
+                                   wire:model.live.blur="address" maxlength="255" @disabled(! $this->editable())>
+                            @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                            <small class="text-muted mt-50" wire:loading.block wire:target="address,saveAddress">{{ __('order_address.saving') }}</small>
+                            @if ($address !== '' && $address === $savedAddress && ! $errors->has('address'))
+                                <small class="text-success mt-50" wire:loading.block.remove wire:target="address,saveAddress">{{ __('order_address.saved') }}</small>
+                            @endif
+                        @endif
+
+                        <label class="form-label mt-1" for="orderShipping">{{ __('checkout.shipping') }}</label>
+                        <input type="number" step="0.01" min="0" id="orderShipping"
+                               class="form-control @error('shippingOverride') is-invalid @enderror"
+                               placeholder="{{ __('admin.order_shipping_auto') }}"
+                               wire:model.live.debounce.600ms="shippingOverride" @disabled(! $this->editable())>
+                        @error('shippingOverride') <div class="invalid-feedback">{{ $message }}</div> @enderror
+
+                        <label class="form-label mt-1" for="orderComment">{{ __('checkout.comment') }}</label>
+                        <textarea id="orderComment" rows="2" class="form-control" wire:model="comment" @disabled(! $this->editable())></textarea>
                     </div>
                 </div>
-
-                <div class="card-body">
-                    <select class="form-select" wire:model.live="delivery">
-                        <option value="courier">{{ __('admin.order_delivery_courier') }}</option>
-                        <option value="pickup">{{ __('admin.order_delivery_pickup') }}</option>
-                    </select>
-
-                    @if ($delivery === 'courier')
-                        {{-- no city to pick: the address says where it goes --}}
-                        <label class="form-label mt-1" for="orderAddress">{{ __('checkout.address') }}</label>
-                        <input type="text" id="orderAddress" class="form-control @error('address') is-invalid @enderror"
-                               wire:model.live.blur="address" maxlength="255" @disabled(! $this->editable())>
-                        @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                        <small class="text-muted mt-50" wire:loading.block wire:target="address,saveAddress">{{ __('order_address.saving') }}</small>
-                        @if ($address !== '' && $address === $savedAddress && ! $errors->has('address'))
-                            <small class="text-success mt-50" wire:loading.block.remove wire:target="address,saveAddress">{{ __('order_address.saved') }}</small>
-                        @endif
-                    @endif
-
-                    <label class="form-label mt-1" for="orderShipping">{{ __('checkout.shipping') }}</label>
-                    <input type="number" step="0.01" min="0" id="orderShipping"
-                           class="form-control @error('shippingOverride') is-invalid @enderror"
-                           placeholder="{{ __('admin.order_shipping_auto') }}"
-                           wire:model.live.debounce.600ms="shippingOverride">
-                    @error('shippingOverride') <div class="invalid-feedback">{{ $message }}</div> @enderror
-
-                    <label class="form-label mt-1" for="orderComment">{{ __('checkout.comment') }}</label>
-                    <textarea id="orderComment" rows="2" class="form-control" wire:model="comment"></textarea>
-                </div>
-            </div>
+            @endif
 
 
-            @if ($this->editable())
+            @if ($this->editable() && ! $completingOrder)
                 <div class="card">
                     <div class="card-body">
                         <button type="button" class="btn btn-primary w-100"

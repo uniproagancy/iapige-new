@@ -4,13 +4,24 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Services\AccountingSheets\DeliverySnapshotSource;
+use App\Models\BankPaymentReview as Review;
+use App\Models\User;
+use App\Services\Accounting\BankPaymentReview;
+use App\Services\Accounting\OperatorCommissionExportData;
+use App\Services\AccountingSheets\BankFinanceReportPlanner;
 use App\Services\AccountingSheets\CancelledOrdersSheetPlanner;
+use App\Services\AccountingSheets\DeliverySnapshotSource;
 use App\Services\AccountingSheets\GoogleSheetsClient;
+use App\Services\AccountingSheets\MonthlyOrderBankReview;
+use App\Services\AccountingSheets\MonthlyOrderSheetLayout;
 use App\Services\AccountingSheets\SheetsSyncPlanner;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class IapiFinanceSync extends Command
@@ -25,6 +36,7 @@ final class IapiFinanceSync extends Command
 
     private const WORKBOOK = '1WFy1bkWy-0FKnYxNFjvmdrs1OBibQwTiYf4GezJUFdQ';
     private const FIRST_DAY = '2026-11-30';
+    private const REVIEW_PROTECTION = 'IAPI • საბანკო შემოწმება';
 
     public function handle(DeliverySnapshotSource $source): int
     {
@@ -42,21 +54,51 @@ final class IapiFinanceSync extends Command
             $from = (string) ($this->option('from') ?: self::FIRST_DAY);
             $to = (string) ($this->option('to') ?: CarbonImmutable::now('Asia/Tbilisi')->addDays(90)->toDateString());
             $apply = (bool) $this->option('apply');
+            // Only a full scheduled run can import decisions. The opt-in file
+            // lives beside the private service-account credentials.
+            $refreshReports = ! $this->option('from') && ! $this->option('to') && Schema::hasTable(Review::TABLE);
+            $owner = $refreshReports ? $this->configuredReviewOwner($credential) : null;
 
-            $client = new GoogleSheetsClient(self::WORKBOOK, $credential);
+            $client = new GoogleSheetsClient(self::WORKBOOK, $credential, false, $owner !== null);
             $planner = new SheetsSyncPlanner();
             $cancellations = new CancelledOrdersSheetPlanner();
             $before = $client->readWorkbook();
+            $before = (new MonthlyOrderSheetLayout($before))->logicalWorkbook($before);
             $known = $planner->knownDeliveryIds($before);
             $knownKeys = $planner->knownLineKeys($before);
             $knownCancelled = $cancellations->knownLineKeys($before);
             $sourceKeys = array_values(array_unique(array_merge($knownKeys, $knownCancelled)));
-            $snapshot = $source->snapshot($from, $to, $known, $sourceKeys);
+            $payments = app(BankPaymentReview::class);
+            $readSource = function () use ($source, $from, $to, $known, $sourceKeys, $refreshReports, $payments): array {
+                $deliveries = $source->snapshot($from, $to, $known, $sourceKeys);
+
+                return $refreshReports
+                    ? [$deliveries, $payments->rowsForSync($from, $to), $this->operatorMonths()]
+                    : [$deliveries, [], []];
+            };
+            [$snapshot, $bankRows, $operatorMonths] = DB::transaction($readSource);
             unset($before);
 
             // Re-read immediately before planning so edits made while the source
             // snapshot was loading are included. Fail closed on changed identities.
             $fresh = $client->readWorkbook();
+            $trustedSheetIds = [];
+            $bankWritebackKey = null;
+            $actor = null;
+            if ($owner !== null) {
+                $actor = $this->verifiedReviewActor($client, $owner);
+                $applicationKey = config('app.key');
+                if ($actor !== null && is_string($applicationKey) && strlen($applicationKey) >= 32) {
+                    $bankWritebackKey = hash_hmac('sha256', 'iapi:bank-review:v2:'.self::WORKBOOK, $applicationKey);
+                    [$fresh, $trustedSheetIds] = $this->protectedReviewSheets($client, $fresh, $owner, $apply);
+                } else {
+                    $this->warn('Bank decisions were not imported: the authorized workbook owner could not be verified.');
+                }
+            }
+            // If protection or owner verification is temporarily unavailable,
+            // leave selections in existing review columns intact.
+            $layout = new MonthlyOrderSheetLayout($fresh, $trustedSheetIds, $bankWritebackKey, $owner !== null);
+            $fresh = $layout->logicalWorkbook($fresh);
             $freshKnown = $planner->knownDeliveryIds($fresh);
             $freshKeys = $planner->knownLineKeys($fresh);
             $freshCancelled = $cancellations->knownLineKeys($fresh);
@@ -71,12 +113,47 @@ final class IapiFinanceSync extends Command
                 return self::FAILURE;
             }
 
+            if ($apply && $actor !== null && $trustedSheetIds !== []) {
+                $decisions = $layout->sheetReviewDecisions($bankRows);
+                $imported = 0;
+                foreach ($decisions as $decision) {
+                    try {
+                        $payments->decideFromSheet(
+                            $decision['delivery_id'], $actor, $decision['decision'],
+                            $decision['order_number'], $decision['expected_version'],
+                        );
+                        $imported++;
+                    } catch (ModelNotFoundException | ValidationException) {
+                        $this->warn('A bank review changed while syncing. The site decision takes precedence.');
+                    }
+                }
+                if ($decisions !== []) {
+                    [$snapshot, $bankRows, $operatorMonths] = DB::transaction($readSource);
+                }
+                $this->line('Protected bank review sheets: '.count($trustedSheetIds).' | imported decisions: '.$imported);
+            }
+
+            if ($refreshReports) {
+                $snapshot['monthly_operator_commission'] = $operatorMonths;
+            }
             $plan = $planner->plan($fresh, $snapshot);
             $cancelPlan = $cancellations->plan($fresh, $snapshot);
             // Both views reconcile against the same snapshot in one atomic batch.
             $plan['requests'] = array_merge($plan['requests'], $cancelPlan['requests']);
             $plan['stats'] = array_merge($plan['stats'], $cancelPlan['stats']);
             $plan['warnings'] = array_merge($plan['warnings'], $cancelPlan['warnings']);
+            $plan['requests'] = $layout->plannedRequests($plan['requests'], $planner->plannedSheets(), $refreshReports ? $bankRows : null);
+            if ($refreshReports) {
+                foreach ([BankFinanceReportPlanner::BANK_SHEET_ID => BankFinanceReportPlanner::BANK_TITLE,
+                    BankFinanceReportPlanner::OPERATOR_SHEET_ID => BankFinanceReportPlanner::OPERATOR_TITLE] as $id => $title) {
+                    $properties = $fresh['sheets'][$id]['properties'] ?? [];
+                    if (($properties['title'] ?? null) === $title && ! ($properties['hidden'] ?? false)) {
+                        $plan['requests'][] = ['updateSheetProperties' => [
+                            'properties' => ['sheetId' => $id, 'hidden' => true], 'fields' => 'hidden',
+                        ]];
+                    }
+                }
+            }
             $this->line(($apply ? 'APPLY' : 'DRY RUN').' | '.$from.' through '.$to);
             $this->line('Source deliveries: '.count($snapshot['delivery_ids']).' | positions: '.count($snapshot['lines']));
             foreach ($plan['stats'] as $name => $count) {
@@ -95,6 +172,7 @@ final class IapiFinanceSync extends Command
             // Transport confirms the whole atomic API batch. Read from Sheets
             // again rather than claiming completion from the submitted request.
             $after = $client->readWorkbook();
+            $after = (new MonthlyOrderSheetLayout($after))->logicalWorkbook($after);
             $afterIds = $planner->knownDeliveryIds($after);
             $afterKeys = array_fill_keys($planner->knownLineKeys($after), true);
             $deletedKeys = array_fill_keys($snapshot['confirmed_deleted_keys'], true);
@@ -137,5 +215,91 @@ final class IapiFinanceSync extends Command
                 $lock->release();
             }
         }
+    }
+
+    private function configuredReviewOwner(string $credentials): ?string
+    {
+        $path = dirname($credentials).'/bank-review-owner';
+        if (! is_file($path)) {
+            return null;
+        }
+        $email = strtolower(trim((string) file_get_contents($path)));
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new \RuntimeException('Private workbook bank-review owner configuration is invalid.');
+        }
+
+        return $email;
+    }
+
+    private function verifiedReviewActor(GoogleSheetsClient $client, string $owner): ?User
+    {
+        $match = User::query()->where('email', $owner)->get();
+        if ($match->count() !== 1 || ! $match->first()->isAdmin()) {
+            return null;
+        }
+        try {
+            return $client->confirmedWorkbookOwner($owner) ? $match->first() : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function protectedReviewSheets(GoogleSheetsClient $client, array $workbook, string $owner, bool $apply): array
+    {
+        $service = strtolower($client->serviceAccountEmail());
+        $trusted = [];
+        $requests = [];
+        foreach ($workbook['sheets'] as $id => $sheet) {
+            if (($sheet['properties']['hidden'] ?? false) || ! SheetsSyncPlanner::isManagedTitle($sheet['properties']['title'])
+                || ($sheet['rows'][6][6]['stringValue'] ?? null) !== MonthlyOrderBankReview::HEADER) {
+                continue;
+            }
+            $range = ['sheetId' => $id, 'startColumnIndex' => 6, 'endColumnIndex' => 7];
+            $protections = $sheet['protectedRanges'] ?? [];
+            $ours = array_filter($protections, fn (array $item) => ($item['description'] ?? null) === self::REVIEW_PROTECTION);
+            if ($ours === []) {
+                $requests[] = ['addProtectedRange' => ['protectedRange' => [
+                    'range' => $range, 'description' => self::REVIEW_PROTECTION,
+                    'warningOnly' => false, 'editors' => ['users' => [$owner, $service]],
+                ]]];
+                continue;
+            }
+            foreach ($ours as $protection) {
+                $editors = $protection['editors'] ?? [];
+                $rangeMatches = ! array_diff_assoc($range, $protection['range'] ?? [])
+                    && ! isset($protection['range']['endRowIndex']) && ($protection['range']['startRowIndex'] ?? 0) === 0;
+                $users = array_map('strtolower', $editors['users'] ?? []);
+                if ($rangeMatches && in_array($service, $users, true)
+                    && ! array_diff($users, [$owner, $service]) && empty($editors['groups'])
+                    && empty($editors['domainUsersCanEdit']) && empty($protection['unprotectedRanges'])
+                    && empty($protection['warningOnly']) && ($protection['requestingUserCanEdit'] ?? false) === true) {
+                    $trusted[] = $id;
+                    break;
+                }
+            }
+        }
+        if ($apply && $requests !== []) {
+            try {
+                $client->apply($requests);
+                return $this->protectedReviewSheets($client, $client->readWorkbook(), $owner, false);
+            } catch (\RuntimeException) {
+                $this->warn('Bank review sheets could not be protected. Unverified sheets cannot submit decisions.');
+            }
+        }
+
+        return [$workbook, $trusted];
+    }
+
+    private function operatorMonths(): array
+    {
+        $payroll = app(OperatorCommissionExportData::class);
+        $firstMonth = CarbonImmutable::parse(self::FIRST_DAY, 'Asia/Tbilisi')->startOfMonth();
+        $currentMonth = CarbonImmutable::now('Asia/Tbilisi')->startOfMonth();
+        $months = [];
+        for ($month = $firstMonth; $month <= $currentMonth; $month = $month->addMonth()) {
+            $months[$month->format('Y-m')] = $payroll->period($month->toDateString(), $month->endOfMonth()->toDateString());
+        }
+
+        return $months;
     }
 }

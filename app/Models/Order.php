@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Mail\OrderCompletedNotice;
+use App\Services\OrderFollowup;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -49,13 +50,28 @@ class Order extends Model
 
     public const CALLLATER = 'calllater';
 
-    /* The four states the shop actually works in. Everything that used to sit
-       between them — confirmed, packed, shipped — said the same thing to the
-       people using it: somebody has picked this up. */
-    public const STATUSES = [self::NEW, self::VIEWED, self::COMPLETED, self::CANCELLED, self::NOANSWER, self::CALLLATER];
+    public const SELECTING = 'selecting';
+
+    public const LINK_SENT = 'link_sent';
+
+    public const INSTALLMENT_SUBMITTED = 'installment_submitted';
+
+    public const AWAITING_TRANSFER = 'awaiting_transfer';
+
+    public const LEAD_OUTCOMES = [
+        self::NOANSWER, self::CALLLATER, self::SELECTING, self::LINK_SENT, self::INSTALLMENT_SUBMITTED, self::AWAITING_TRANSFER,
+        self::COMPLETED, self::CANCELLED,
+    ];
+
+    public const LEAD_STATUSES = [
+        self::NEW, self::VIEWED, self::NOANSWER, self::CALLLATER, self::SELECTING, self::LINK_SENT,
+        self::INSTALLMENT_SUBMITTED, self::AWAITING_TRANSFER,
+    ];
+
+    public const STATUSES = [...self::LEAD_STATUSES, self::COMPLETED, self::CANCELLED];
 
     /* Still on somebody's desk. */
-    public const OPEN = [self::NEW, self::VIEWED];
+    public const OPEN = [self::NEW, self::VIEWED, self::LINK_SENT];
 
     /* Done with, one way or the other. */
     public const ARCHIVED = [self::COMPLETED, self::CANCELLED];
@@ -64,11 +80,15 @@ class Order extends Model
     {
         return [
             self::NEW => __('order.status.new'),
-            self::VIEWED => __('order.status.viewed'),
+            self::VIEWED => __('order_lead.result_required'),
             self::COMPLETED => __('order.status.completed'),
             self::CANCELLED => __('order.status.cancelled'),
             self::NOANSWER => __('order.status.noanswer'),
             self::CALLLATER => __('order.status.calllater'),
+            self::SELECTING => __('order_lead.selecting'),
+            self::LINK_SENT => __('order_lead.link_sent'),
+            self::INSTALLMENT_SUBMITTED => __('order_lead.installment_submitted'),
+            self::AWAITING_TRANSFER => __('order_lead.awaiting_transfer'),
         ];
     }
 
@@ -83,15 +103,81 @@ class Order extends Model
     }
 
     /*
-     | Whoever first took the order off "new": the operator who opened it, or
-     | moved it on from the list without opening it.
+     | The original operator to open or move on the order, including orders
+     | whose first pickup occurred under the older status-changing workflow.
      */
     public function pickedUp(): HasOne
     {
         return $this->hasOne(OrderEvent::class)->ofMany(
             ['id' => 'min'],
-            fn ($q) => $q->where('type', 'status')->where('from', self::NEW)->whereNotNull('user_id'),
+            fn ($q) => $q->whereNotNull('user_id')->where('from', self::NEW)
+                ->where(fn ($pickup) => $pickup->where('type', 'status')
+                    ->orWhere(fn ($opened) => $opened->where('type', OrderFollowup::OPENED)->where('to', self::NEW))),
         );
+    }
+
+    /* The queue starts a new reading cycle after each follow-up, but the
+       original pickedUp event remains unchanged for historical reporting. */
+    public function latestQueueAction(): HasOne
+    {
+        return $this->hasOne(OrderEvent::class)->ofMany(
+            ['id' => 'max'],
+            fn ($q) => $q->where(fn ($queue) => $queue
+                ->where(fn ($opened) => $opened
+                    ->where('type', OrderFollowup::OPENED)->whereNotNull('user_id'))
+                ->orWhere(fn ($status) => $status
+                    ->where('type', 'status')
+                    ->where(fn ($transition) => $transition->where('to', self::NEW)
+                        ->orWhere(fn ($pickup) => $pickup
+                            ->where('from', self::NEW)->whereNotNull('user_id'))))),
+        );
+    }
+
+    public function queuePickup(): ?OrderEvent
+    {
+        $event = $this->latestQueueAction;
+        if ($this->status === self::NEW) {
+            return $event?->type === OrderFollowup::OPENED && $event->to === self::NEW ? $event : null;
+        }
+
+        return $event?->user_id !== null ? $event : null;
+    }
+
+    public function currentFollowupOpening(): HasOne
+    {
+        return $this->hasOne(OrderEvent::class)->ofMany(['id' => 'min'], function ($opened): void {
+            $opened->where('order_events.type', OrderFollowup::OPENED)
+                ->whereIn('order_events.to', [self::NOANSWER, self::CALLLATER])
+                ->whereHas('order', fn ($order) => $order->whereColumn('orders.status', 'order_events.to'))
+                ->whereNotExists(function ($later): void {
+                    $later->selectRaw('1')->from('order_events as later_outcome')
+                        ->whereColumn('later_outcome.order_id', 'order_events.order_id')
+                        ->whereColumn('later_outcome.id', '>', 'order_events.id')
+                        ->whereIn('later_outcome.type', OrderFollowup::CYCLE_EVENTS);
+                });
+        });
+    }
+
+    public function followupReminder(): HasOne
+    {
+        return $this->hasOne(OrderEvent::class)
+            ->ofMany(['id' => 'max'], fn ($events) => $events->where('type', 'status'))
+            ->whereNull('order_events.user_id')
+            ->where('order_events.to', self::NEW)
+            ->whereIn('order_events.from', [self::NOANSWER, self::CALLLATER])
+            ->whereHas('order', fn ($order) => $order->where('orders.status', self::NEW));
+    }
+
+    public function followupSchedule(): HasOne
+    {
+        return $this->hasOne(OrderEvent::class)
+            ->ofMany(['id' => 'max'], fn ($events) => $events->whereIn('type', OrderFollowup::CYCLE_EVENTS))
+            ->where('order_events.type', OrderFollowup::WAITING)
+            ->whereNotNull('order_events.due_at')
+            ->whereIn('order_events.to', [self::NOANSWER, self::CALLLATER])
+            ->whereHas('order', fn ($order) => $order
+                ->where('orders.is_paid', false)
+                ->whereColumn('orders.status', 'order_events.to'));
     }
 
     public function completedBy(): HasOne

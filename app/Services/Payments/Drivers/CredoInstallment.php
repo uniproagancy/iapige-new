@@ -4,6 +4,7 @@ namespace App\Services\Payments\Drivers;
 
 use App\Models\Order;
 use App\Models\PaymentTransaction;
+use App\Services\Payments\InstallmentBankStatus;
 use App\Services\Payments\PaymentDriver;
 use App\Services\Payments\PaymentLines;
 use App\Support\Redact;
@@ -123,6 +124,10 @@ class CredoInstallment implements PaymentDriver
         }
 
         $code = (string) $transaction->external_id;
+        if ($code === '') {
+            return false;
+        }
+
 
         try {
             $response = Http::timeout((int) config($this->configKey().'.timeout', 20))
@@ -142,7 +147,14 @@ class CredoInstallment implements PaymentDriver
 
         $body = $response->json();
 
-        if (($body['status'] ?? null) !== 200) {
+        if ($response->status() === 404 && is_array($body)
+            && InstallmentBankStatus::fromCredoResponse($body) === InstallmentBankStatus::CREDO_APPLICATION_NOT_FOUND) {
+            $this->storeResponse($transaction, 'status', $body, applicationNotFound: true);
+
+            return false;
+        }
+
+        if (! $response->successful() || ! is_array($body) || ! in_array($body['status'] ?? null, [200, '200'], true)) {
             Log::channel('payments')->info('credo has no verdict yet', [
                 'order' => $code,
                 'status' => $body['status'] ?? $response->status(),
@@ -152,28 +164,28 @@ class CredoInstallment implements PaymentDriver
             return false;
         }
 
-        return $this->readStatus($transaction, (int) ($body['data'] ?? 0), $body);
+        return $this->readStatus($transaction, $body);
     }
 
-    protected function readStatus(PaymentTransaction $transaction, int $status, array $body): bool
+    protected function readStatus(PaymentTransaction $transaction, array $body): bool
     {
-        $transaction->update([
-            'response' => array_merge((array) $transaction->response, ['status' => $body]),
-            'checked_at' => now(),
-        ]);
+        $this->storeResponse($transaction, 'status', $body);
 
-        if (in_array($status, [self::REJECTED, self::CANCELLED], true)) {
-            /* Settled the other way: nothing is coming, so stop asking. */
-            $transaction->update(['status' => PaymentTransaction::CANCELLED]);
-
-            return false;
+        $state = InstallmentBankStatus::fromCredoResponse($body);
+        if (($status = InstallmentBankStatus::transactionStatus($state)) !== null) {
+            // Preserve the existing local convention for rejected Credo applications.
+            $status = $status === PaymentTransaction::FAILED ? PaymentTransaction::CANCELLED : $status;
+            $transaction->newQuery()->whereKey($transaction->getKey())
+                ->whereIn('status', [PaymentTransaction::PENDING, PaymentTransaction::FAILED])
+                ->where('status', '!=', $status)
+                ->update(['status' => $status]);
         }
 
-        if ($status === self::SIGNED) {
+        if ($state === InstallmentBankStatus::CONTRACT_SIGNED) {
             $this->noteSigned($transaction);
         }
 
-        return $status === self::FINISHED;
+        return $state === InstallmentBankStatus::DISBURSED;
     }
 
     /* Said once, not on every check. */
@@ -203,11 +215,32 @@ class CredoInstallment implements PaymentDriver
             ->where('external_id', $code)
             ->first();
 
-        $transaction?->update([
-            'response' => array_merge((array) $transaction->response, ['callback' => $payload]),
-        ]);
+        if ($transaction) {
+            $this->storeResponse($transaction, 'callback', $payload);
+        }
 
         return $transaction;
+    }
+
+    private function storeResponse(PaymentTransaction $transaction, string $key, array $body, bool $applicationNotFound = false): void
+    {
+        $transaction->getConnection()->transaction(function () use ($transaction, $key, $body, $applicationNotFound): void {
+            $current = $transaction->newQuery()->whereKey($transaction->getKey())->lockForUpdate()->firstOrFail();
+            $response = (array) $current->response;
+
+            // A lookup that finds no record cannot revoke an earlier application reply.
+            if ($applicationNotFound && in_array($response['status']['status'] ?? null, [200, '200'], true)) {
+                return;
+            }
+
+            $response[$key] = $body;
+            $current->response = $response;
+            if ($key === 'status') {
+                $current->checked_at = now();
+            }
+            $current->save();
+            $transaction->setRawAttributes($current->getAttributes(), true);
+        });
     }
 
     /*

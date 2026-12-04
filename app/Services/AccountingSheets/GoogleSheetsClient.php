@@ -5,25 +5,76 @@ namespace App\Services\AccountingSheets;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-/** REST transport for one private spreadsheet. No Drive scope, no browser session. */
+/** REST transport for one private spreadsheet, with optional ownership verification. */
 final class GoogleSheetsClient
 {
     private const TOKEN_URL = 'https://oauth2.googleapis.com/token';
     private const ROOT = 'https://sheets.googleapis.com/v4/spreadsheets/';
     private ?string $token = null;
     private int $tokenExpires = 0;
+    private ?array $credential = null;
 
-    public function __construct(private readonly string $spreadsheetId, private readonly string $credentialsPath)
-    {
+    public function __construct(
+        private readonly string $spreadsheetId,
+        private readonly string $credentialsPath,
+        private readonly bool $readOnly = false,
+        private readonly bool $verifyOwner = false,
+    ) {
         if (! preg_match('/^[A-Za-z0-9_-]{15,200}$/D', $spreadsheetId)) {
             throw new RuntimeException('Invalid private spreadsheet ID.');
         }
     }
 
+    /** @return list<array{sheetId:int,title:string,gridProperties:array}> */
+    public function sheetProperties(): array
+    {
+        $properties = array_column($this->get(['fields' => 'sheets(properties(sheetId,title,gridProperties))'])['sheets'] ?? [], 'properties');
+        if ($properties === []) {
+            throw new RuntimeException('Private spreadsheet has no sheets.');
+        }
+
+        return $properties;
+    }
+
+    /** @return array<int,array<int,array<int,array>>> Sheet ID, one-based row, zero-based column. */
+    public function readEnteredRanges(array $ranges): array
+    {
+        if ($ranges === []) {
+            return [];
+        }
+
+        $grid = $this->get([
+            'fields' => 'sheets(properties(sheetId),data(startRow,startColumn,rowData(values(userEnteredValue))))',
+        ], $ranges);
+        $sheets = [];
+        foreach ($grid['sheets'] ?? [] as $sheet) {
+            if (! isset($sheet['properties']['sheetId'])) {
+                throw new RuntimeException('Invalid Sheets range response.');
+            }
+            $id = (int) $sheet['properties']['sheetId'];
+            $sheets[$id] = [];
+            foreach ($sheet['data'] ?? [] as $block) {
+                $startRow = (int) ($block['startRow'] ?? 0);
+                $startColumn = (int) ($block['startColumn'] ?? 0);
+                foreach ($block['rowData'] ?? [] as $rowOffset => $row) {
+                    foreach ($row['values'] ?? [] as $columnOffset => $cell) {
+                        if (isset($cell['userEnteredValue'])) {
+                            $sheets[$id][$startRow + $rowOffset + 1][$startColumn + $columnOffset] = $cell['userEnteredValue'];
+                        }
+                    }
+                }
+            }
+        }
+
+        return $sheets;
+    }
+
     /** @return array{sheets: array<int,array{properties:array,rows:array,notes:array,hiddenColumns:array}>} */
     public function readWorkbook(): array
     {
-        $metadata = $this->get(['fields' => 'sheets(properties(sheetId,title,gridProperties))']);
+        $protection = $this->verifyOwner
+            ? ',protectedRanges(range,description,warningOnly,editors,requestingUserCanEdit,unprotectedRanges)' : '';
+        $metadata = $this->get(['fields' => 'sheets(properties(sheetId,title,index,hidden,gridProperties),basicFilter,tables(tableId,name,range)'.$protection.')']);
         $sheets = [];
         foreach ($metadata['sheets'] ?? [] as $sheet) {
             $properties = $sheet['properties'] ?? [];
@@ -32,14 +83,26 @@ final class GoogleSheetsClient
             }
             $id = (int) $properties['sheetId'];
             $sheets[$id] = ['properties' => $properties, 'rows' => [], 'notes' => [], 'hiddenColumns' => []];
+            $sheets[$id]['tables'] = $sheet['tables'] ?? [];
+            $sheets[$id]['protectedRanges'] = $sheet['protectedRanges'] ?? [];
             $isDecemberSummary = $id === 321055282;
             $isCancellation = $id === CancelledOrdersSheetPlanner::SHEET_ID || CancelledOrdersSheetPlanner::isArchiveTitle($properties['title']);
-            if (! SheetsSyncPlanner::isManagedTitle($properties['title']) && ! $isDecemberSummary && ! $isCancellation) {
+            $isReport = BankFinanceReportPlanner::isManagedSheetId($id) || BankFinanceReportPlanner::isManagedTitle($properties['title']);
+            if (! SheetsSyncPlanner::isManagedTitle($properties['title']) && ! $isDecemberSummary && ! $isCancellation && ! $isReport) {
                 continue;
+            }
+            if ($isReport || SheetsSyncPlanner::isManagedTitle($properties['title'])) {
+                $sheets[$id]['basicFilter'] = $sheet['basicFilter'] ?? null;
             }
             $last = (int) ($properties['gridProperties']['rowCount'] ?? 0);
             $columns = (int) ($properties['gridProperties']['columnCount'] ?? 0);
-            if ($last < ($isCancellation ? 6 : 7) || $columns < ($isCancellation ? 9 : ($isDecemberSummary ? 14 : 25)) || $last > 50000 || $columns > 128) {
+            $minimumColumns = match (true) {
+                $isReport => $id === BankFinanceReportPlanner::OPERATOR_SHEET_ID ? 5 : 10,
+                $isCancellation => 9,
+                $isDecemberSummary => 14,
+                default => 25,
+            };
+            if ($last < ($isCancellation ? 6 : 7) || $columns < $minimumColumns || $last > 50000 || $columns > 128) {
                 throw new RuntimeException('Managed sheet size is unsupported; review its grid before syncing.');
             }
             $title = "'".str_replace("'", "''", $properties['title'])."'";
@@ -81,6 +144,29 @@ final class GoogleSheetsClient
         return ['sheets' => $sheets];
     }
 
+    /** A Drive owner can always edit protected ranges. Verify that identity before importing. */
+    public function confirmedWorkbookOwner(string $email): bool
+    {
+        if (! $this->verifyOwner) {
+            return false;
+        }
+        $response = Http::withToken($this->accessToken())->acceptJson()->timeout(15)
+            ->get('https://www.googleapis.com/drive/v3/files/'.$this->spreadsheetId, [
+                'fields' => 'driveId,owners(emailAddress)',
+                'supportsAllDrives' => 'true',
+            ]);
+        $owners = $response->json('owners');
+
+        return $response->successful() && ! $response->json('driveId')
+            && is_array($owners) && count($owners) === 1
+            && strcasecmp((string) ($owners[0]['emailAddress'] ?? ''), $email) === 0;
+    }
+
+    public function serviceAccountEmail(): string
+    {
+        return $this->credentials()['client_email'];
+    }
+
     private function columnLabel(int $oneBased): string
     {
         $label = '';
@@ -95,6 +181,9 @@ final class GoogleSheetsClient
     /** One atomic batch; do not blindly retry ambiguous network failures on a structural write. */
     public function apply(array $requests): void
     {
+        if ($this->readOnly) {
+            throw new RuntimeException('The private financial workbook export client is read-only.');
+        }
         if ($requests === []) {
             return;
         }
@@ -112,10 +201,20 @@ final class GoogleSheetsClient
         }
     }
 
-    private function get(array $query): array
+    private function get(array $query, array $ranges = []): array
     {
-        $response = Http::withToken($this->accessToken())->acceptJson()->timeout(60)
-            ->get(self::ROOT.$this->spreadsheetId, $query);
+        $url = self::ROOT.$this->spreadsheetId;
+        $request = Http::withToken($this->accessToken())->acceptJson()->timeout($this->readOnly ? 12 : 60);
+        if ($ranges === []) {
+            $response = $request->get($url, $query);
+        } else {
+            // Sheets uses repeated ranges parameters rather than PHP's indexed array syntax.
+            $params = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+            foreach ($ranges as $range) {
+                $params .= '&ranges='.rawurlencode($range);
+            }
+            $response = $request->get($url.'?'.$params);
+        }
         if (! $response->successful() || ! is_array($response->json())) {
             throw new RuntimeException('Google Sheets read failed (HTTP '.$response->status().').');
         }
@@ -127,6 +226,37 @@ final class GoogleSheetsClient
     {
         if ($this->token !== null && $this->tokenExpires > time() + 60) {
             return $this->token;
+        }
+        $credential = $this->credentials();
+        $scope = 'https://www.googleapis.com/auth/spreadsheets'.($this->readOnly ? '.readonly' : '');
+        if ($this->verifyOwner) {
+            $scope .= ' https://www.googleapis.com/auth/drive.metadata.readonly';
+        }
+        $now = time();
+        $jwt = $this->b64(json_encode(['alg' => 'RS256', 'typ' => 'JWT'], JSON_THROW_ON_ERROR)).'.'.
+            $this->b64(json_encode(['iss' => $credential['client_email'], 'scope' => $scope,
+                'aud' => self::TOKEN_URL, 'iat' => $now, 'exp' => $now + 3600], JSON_THROW_ON_ERROR));
+        $key = openssl_pkey_get_private($credential['private_key']);
+        if ($key === false || ! openssl_sign($jwt, $signature, $key, OPENSSL_ALGO_SHA256)) {
+            throw new RuntimeException('The service-account signing key is invalid.');
+        }
+        $response = Http::asForm()->acceptJson()->timeout($this->readOnly ? 10 : 30)->post(self::TOKEN_URL, [
+            'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $jwt.'.'.$this->b64($signature),
+        ]);
+        $body = $response->json();
+        if (! $response->successful() || ! is_string($body['access_token'] ?? null) || $body['access_token'] === '') {
+            throw new RuntimeException('Google service-account authentication failed (HTTP '.$response->status().').');
+        }
+        $this->token = $body['access_token'];
+        $this->tokenExpires = $now + min(3600, max(60, (int) ($body['expires_in'] ?? 3600)));
+
+        return $this->token;
+    }
+
+    private function credentials(): array
+    {
+        if ($this->credential !== null) {
+            return $this->credential;
         }
         $path = realpath($this->credentialsPath);
         if ($path === false || ! is_file($path) || ! is_readable($path)) {
@@ -143,25 +273,7 @@ final class GoogleSheetsClient
             || ! is_string($credential['private_key'] ?? null)) {
             throw new RuntimeException('Invalid Google service-account credential file.');
         }
-        $now = time();
-        $jwt = $this->b64(json_encode(['alg' => 'RS256', 'typ' => 'JWT'], JSON_THROW_ON_ERROR)).'.'.
-            $this->b64(json_encode(['iss' => $credential['client_email'], 'scope' => 'https://www.googleapis.com/auth/spreadsheets',
-                'aud' => self::TOKEN_URL, 'iat' => $now, 'exp' => $now + 3600], JSON_THROW_ON_ERROR));
-        $key = openssl_pkey_get_private($credential['private_key']);
-        if ($key === false || ! openssl_sign($jwt, $signature, $key, OPENSSL_ALGO_SHA256)) {
-            throw new RuntimeException('The service-account signing key is invalid.');
-        }
-        $response = Http::asForm()->acceptJson()->timeout(30)->post(self::TOKEN_URL, [
-            'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $jwt.'.'.$this->b64($signature),
-        ]);
-        $body = $response->json();
-        if (! $response->successful() || ! is_string($body['access_token'] ?? null) || $body['access_token'] === '') {
-            throw new RuntimeException('Google service-account authentication failed (HTTP '.$response->status().').');
-        }
-        $this->token = $body['access_token'];
-        $this->tokenExpires = $now + min(3600, max(60, (int) ($body['expires_in'] ?? 3600)));
-
-        return $this->token;
+        return $this->credential = $credential;
     }
 
     private function b64(string $bytes): string

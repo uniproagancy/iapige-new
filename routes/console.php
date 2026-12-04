@@ -49,3 +49,5 @@ Artisan::command('sales-chat:prune-presence', function (): void {
 });
 
 Schedule::command('sales-chat:prune-presence')->everyFiveMinutes();
+
+Schedule::command('orders:retry-unopened-followups')->everyMinute()->withoutOverlapping(5);

@@ -54,7 +54,7 @@ final class PostArtwork
 
         $this->palette = match ($theme) {
             'black_friday' => ['background' => '#171A1A', 'ink' => '#FFFFFF', 'muted' => '#B3BEBA', 'accent' => '#FF751F', 'accent_ink' => '#191C19', 'badge' => '#DFFF8A', 'badge_ink' => '#191C19', 'line' => '#39413C', 'decoration' => '#272F29'],
-            'new_year' => ['background' => '#103D31', 'ink' => '#FFFAEA', 'muted' => '#B9CEC3', 'accent' => '#E8C571', 'accent_ink' => '#173B2D', 'badge' => '#E8C571', 'badge_ink' => '#173B2D', 'line' => '#3F6453', 'decoration' => '#194B3B'],
+            'new_year' => ['background' => '#BD1832', 'ink' => '#FFFDF5', 'muted' => '#FFE1DF', 'accent' => '#FFDA78', 'accent_ink' => '#71102B', 'badge' => '#FFDA78', 'badge_ink' => '#71102B', 'line' => '#E87582', 'decoration' => '#D33A4D'],
             'evergreen' => ['background' => '#F8F5EC', 'ink' => '#16181C', 'muted' => '#858D98', 'accent' => '#FF6900', 'accent_ink' => '#FFFFFF', 'badge' => '#16181C', 'badge_ink' => '#FFFFFF', 'line' => '#E8EAEE', 'decoration' => '#F6F7F9'],
             default => throw new InvalidArgumentException('Unknown social artwork theme.'),
         };
@@ -106,6 +106,13 @@ final class PostArtwork
             imageantialias($canvas, true);
             imagefill($canvas, 0, 0, $this->color($canvas, 'background'));
             if ($format === 'link') {
+                if ($theme === 'new_year') {
+                    foreach ([[434, 31, 7], [482, 22, 4], [506, 57, 9], [463, 68, 4], [525, 16, 3]] as [$x, $y, $radius]) {
+                        $this->star($canvas, $x, $y, $radius, 'accent');
+                    }
+                    imagefilledellipse($canvas, 456, 20, 5, 5, $this->color($canvas, 'accent'));
+                    imagefilledellipse($canvas, 520, 40, 4, 4, $this->color($canvas, 'accent'));
+                }
                 $this->linkCard($canvas, $source, $title, $price, $hasDiscount ? $oldPrice : null,
                     $monthly, (int) $months, $discount, $theme, (string) ($snapshot['url'] ?? ''));
                 $this->save($canvas, $destination);
@@ -418,7 +425,7 @@ final class PostArtwork
         imagearc($canvas, 1110, $anchor, 652, 652, 180, 360, $color);
         if ($theme === 'new_year') {
             imagesetthickness($canvas, 1);
-            foreach ([[476, $this->layout['header_y'] + 10, 6], [509, $this->layout['header_y'] + 23, 3]] as [$x, $y, $radius]) {
+            foreach ([[416, $this->layout['header_y'] + 13, 4], [451, $this->layout['header_y'] + 34, 8], [476, $this->layout['header_y'] + 10, 9], [509, $this->layout['header_y'] + 24, 5], [541, $this->layout['header_y'] + 2, 4]] as [$x, $y, $radius]) {
                 $this->star($canvas, $x, $y, $radius, 'accent');
             }
         } elseif ($theme === 'black_friday') {

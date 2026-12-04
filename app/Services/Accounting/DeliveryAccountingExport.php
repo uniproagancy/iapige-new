@@ -3,12 +3,15 @@
 namespace App\Services\Accounting;
 
 use App\Models\User;
-use Carbon\CarbonPeriod;
+use App\Services\AccountingSheets\MonthlyOrderBankReview;
+use DateTimeImmutable;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
 use PhpOffice\PhpSpreadsheet\NamedRange;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Conditional;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -17,9 +20,18 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DeliveryAccountingExport
 {
+    private const INSTALLMENT_PERCENT = ['credo_installment' => 10, 'bog_installment' => 5, 'tbc_installment' => 5];
+    private const MONEY_FORMAT = '#,##0.00 "₾";[Red]-#,##0.00 "₾";0.00 "₾"';
+    private const NAVY = 'FF253342';
+    private const TEAL = 'FF245B63';
+    private const TOTAL = 'FFDCEFF0';
+    private const MANUAL = 'FFFFF0D2';
+    private const FORMULA = 'FFE6F0FF';
+    private const PROFIT = 'FFCDECD5';
+
     public function download(string $from, string $to, User $actor): StreamedResponse
     {
-        $data = app(DeliveryAccounting::class)->data($from, $to, $actor);
+        $data = app(DeliveryAccounting::class)->dataForExport($from, $to, $actor);
 
         return response()->streamDownload(function () use ($data) {
             $book = $this->spreadsheet($data);
@@ -39,302 +51,528 @@ class DeliveryAccountingExport
     {
         $book = new Spreadsheet;
         $book->getProperties()->setCreator('IAPI.GE')->setTitle(__('accounting.title'));
-        $book->getDefaultStyle()->getFont()->setName('Arial')->setSize(11);
+        $book->getDefaultStyle()->getFont()->setName('Arial')->setSize(10);
         $sheet = $book->getActiveSheet()->setTitle(__('accounting.sheets.orders'));
-        foreach (['A' => 22, 'B' => 18, 'C' => 18, 'D' => 18] as $column => $width) {
-            $sheet->getColumnDimension($column)->setWidth($width);
+        $this->prepareOrdersSheet($sheet, $data);
+
+        $withinPeriod = static fn (string $date): bool => $date >= $data['from'] && $date <= $data['to'];
+        $days = array_filter($data['sheet_days'] ?? [], static fn (array $expenses, string $date): bool => $withinPeriod($date)
+            && array_filter($expenses, 'is_numeric') !== [], ARRAY_FILTER_USE_BOTH);
+        $orders = collect($data['orders'])
+            ->filter(fn (array $order) => $withinPeriod($order['delivery_date'])
+                && in_array($order['status'], ['active', 'picked_up', 'delivered'], true));
+        $ordersByDay = $orders->groupBy('delivery_date');
+        $includedDeliveries = $orders->keyBy('delivery_id');
+        $bankByDelivery = collect($data['bank_rows'] ?? [])->filter(static fn (array $entry): bool => isset($entry['delivery_id']))->keyBy('delivery_id');
+        $excludedByDay = $bankByDelivery->filter(static fn (array $entry): bool => ! $includedDeliveries->has($entry['delivery_id'])
+            && $withinPeriod($entry['date']) && in_array($entry['delivery_status'] ?? '', ['held', 'cancelled'], true))->groupBy('date');
+        $dates = array_unique(array_merge($ordersByDay->keys()->all(), $excludedByDay->keys()->all(), array_keys($days)));
+        sort($dates, SORT_STRING);
+        $reviewBlocks = [];
+        $dailyTotals = [];
+
+        $row = 7;
+        foreach ($dates as $date) {
+            $this->banner($sheet, $row++, 'R', __('accounting.export.day_title', ['date' => (new DateTimeImmutable($date))->format('d.m.Y')]));
+            $start = $row;
+            foreach ($ordersByDay->get($date, collect()) as $order) {
+                $lines = collect($order['lines'])->values();
+                if ($lines->isEmpty()) {
+                    $subtotal = $order['product_revenue_cents'];
+                    $lines->push(['name' => __('accounting.export.item_missing'), 'qty' => $subtotal > 0 ? 1 : 0, 'unit_sale_cents' => $subtotal, 'supplier_name' => $order['supplier_group']]);
+                }
+
+                $first = $row;
+                foreach ($lines as $line) {
+                    $this->writeLine($book, $sheet, $order, $line, $row, $row === $first);
+                    $row++;
+                }
+                $this->writeOrderReferences($book, $sheet, (string) $order['delivery_id'], $first, $row - 1);
+                $reviewBlocks[] = [$first, $row - 1, $bankByDelivery->get($order['delivery_id'], []) + [
+                    'payment_code' => $order['payment'] ?? null,
+                    'payment_label' => $order['payment_label'] ?? null,
+                    'delivery_status' => $order['status'],
+                ]];
+            }
+            foreach ($excludedByDay->get($date, []) as $entry) {
+                $this->writeExcludedDelivery($sheet, $row, $entry);
+                $reviewBlocks[] = [$row, $row, $entry];
+                $row++;
+            }
+            $this->writeDayTotals($book, $sheet, $date, $days[$date] ?? [], $row, $start);
+            $dailyTotals[] = $row + 1;
+            $row += 3;
         }
-        $sheet->setShowGridlines(false);
-        $sheet->freezePane('A4');
-        $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_PORTRAIT)
-            ->setPaperSize(PageSetup::PAPERSIZE_A4)->setFitToWidth(1)->setFitToHeight(0);
-        $sheet->getPageMargins()->setLeft(0.3)->setRight(0.3)->setTop(0.4)->setBottom(0.4);
-        $this->heading($sheet, 1, 'IAPI.GE | '.__('accounting.export.vertical_title'), 'FF283046', 16);
-        $this->mergedText($sheet, 'A2:D2', $data['from'].' — '.$data['to']);
-        $this->mergedText($sheet, 'A3:D3', __('accounting.export.manual_help'));
-        $sheet->getStyle('A3:D3')->getFont()->setSize(10)->getColor()->setARGB('FF7A5A00');
-        $sheet->getStyle('A3:D3')->getAlignment()->setWrapText(true);
-        $sheet->getRowDimension(3)->setRowHeight(48);
-        $row = 5;
-        $ordersByDate = $data['orders']
-            ->filter(fn (array $order) => in_array($order['status'], ['active', 'delivered'], true))
-            ->groupBy('delivery_date');
-        $period = ['sales' => [], 'cost' => [], 'courier' => [], 'expenses' => [], 'full_cost' => [], 'profit' => []];
-        foreach (CarbonPeriod::create($data['from'], $data['to']) as $date) {
-            $key = $date->toDateString();
-            $this->heading($sheet, $row++, __('accounting.export.day_title', ['date' => $date->format('d.m.Y')]), 'FFFF7900', 13);
-            $daySales = [];
-            $dayCosts = [];
-            $dayCourier = [];
-            $supplierGroup = null;
-            foreach ($ordersByDate->get($key, collect())->values() as $index => $order) {
-                if ($supplierGroup !== $order['supplier_group']) {
-                    $supplierGroup = $order['supplier_group'];
-                    $this->heading($sheet, $row++, __('accounting.export.supplier').': '.$supplierGroup, 'FF505C74', 12);
-                }
-                $this->heading($sheet, $row++, __('accounting.export.order_title', ['number' => $index + 1, 'order' => $order['order_number']]).' · '.__('delivery.'.$order['status']), 'FFE8EDF4', 11, 'FF283046');
-                $this->detail($sheet, $row++, __('accounting.export.customer'), $order['customer_name']);
-                $this->detail($sheet, $row++, __('accounting.export.phone'), $order['phone']);
-                $address = trim((string) ($order['address'] ?? ''));
-                $city = trim((string) ($order['city'] ?? ''));
-                if ($city !== '' && mb_stripos($address, $city) === false) {
-                    $address = $address === '' ? $city : $city.', '.$address;
-                }
-                $address = $address !== '' ? $address : '—';
-                $this->detail($sheet, $row, __('accounting.export.address'), $address);
-                $sheet->getStyle('A'.$row.':D'.$row)->getAlignment()->setWrapText(true);
-                // Give long and multiline delivery addresses room in the merged B:D cell.
-                $addressLines = array_sum(array_map(fn (string $line) => max(1, (int) ceil(mb_strlen($line) / 40)), preg_split('/\R/u', $address) ?: [$address]));
-                $sheet->getRowDimension($row++)->setRowHeight(min(400, max(36, $addressLines * 18)));
-                $this->detail($sheet, $row, __('accounting.export.payment'), $order['payment_label'] ?? ((string) ($order['payment'] ?? '') ?: '—'));
-                $sheet->getStyle('A'.$row.':D'.$row)->getAlignment()->setWrapText(true);
-                $sheet->getRowDimension($row++)->setRowHeight(36);
-                $lines = $order['lines']->isEmpty() ? collect([null]) : $order['lines'];
-                if ($lines->count() === 1) {
-                    [$sale, $cost, $courier, $profit] = $this->singleOrder($book, $sheet, $order, $lines->first(), $row);
-                } else {
-                    $costCells = [];
-                    $lines = $order['lines']->isEmpty() ? collect([null]) : $order['lines'];
-                    foreach ($lines as $line) {
-                        $this->mergedText($sheet, 'A'.$row.':D'.$row, $line['name'] ?? __('accounting.export.item_missing'));
-                        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setBold(true);
-                        $sheet->getStyle('A'.$row.':D'.$row)->getAlignment()->setWrapText(true);
-                        $sheet->getRowDimension($row++)->setRowHeight(34);
-                        $this->mergedText($sheet, 'A'.$row.':D'.$row, trim(($line['supplier_name'] ?? '').' · '.($line['sku'] ?? ''), ' ·'));
-                        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setSize(9)->getColor()->setARGB('FF667085');
-                        $sheet->getRowDimension($row++)->setRowHeight(18);
-                        $quantity = $line['qty'] ?? ($order['product_revenue_cents'] > 0 ? 1 : 0);
-                        $this->text($sheet, 'A'.$row, __('accounting.export.quantity'));
-                        $sheet->setCellValueExplicit('B'.$row, $quantity, DataType::TYPE_NUMERIC);
-                        $this->text($sheet, 'C'.$row, __('accounting.export.unit_sale'));
-                        $this->money($sheet, 'D'.$row, $line['unit_sale_cents'] ?? $order['product_revenue_cents']);
-                        $quantityCell = 'B'.$row++;
-                        $saleCell = 'D'.$row;
-                        $this->moneyRow($sheet, $row++, __('accounting.export.line_sale'), $line['sale_cents'] ?? $order['product_revenue_cents']);
-                        $unitCostCell = 'D'.$row;
-                        $this->label($sheet, $row, __('accounting.export.purchase_unit'));
-                        $this->input($sheet, $unitCostCell);
-                        $sheet->getRowDimension($row++)->setRowHeight(28);
-                        $costCell = 'D'.$row;
-                        $this->formulaRow($sheet, $row++, __('accounting.export.total_cost'), '=IF('.$quantityCell.'=0,0,IF(AND(ISNUMBER('.$unitCostCell.'),'.$unitCostCell.'>=0),ROUND('.$quantityCell.'*'.$unitCostCell.',2),""))');
-                        $marginCell = 'D'.$row;
-                        $this->formulaRow($sheet, $row++, __('accounting.export.line_margin'), '=IF(COUNT('.$costCell.')=1,ROUND('.$saleCell.'-'.$costCell.',2),"")');
-                        if ($line !== null) {
-                            $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_UNIT_COST', $unitCostCell);
-                            $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_COST', $costCell);
-                            $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_PROFIT', $marginCell);
-                        }
-                        $costCells[] = $costCell;
-                        $row++;
-                    }
-                    $sale = 'D'.$row;
-                    $this->moneyRow($sheet, $row++, __('accounting.export.order_sale_total'), $order['total_cents'], true);
-                    $this->moneyRow($sheet, $row++, __('accounting.export.shipping_once'), $order['shipping_cents']);
-                    $cost = 'D'.$row;
-                    $this->formulaRow($sheet, $row++, __('accounting.export.order_cost_total'), $this->completeSum($costCells), true);
-                    [$courier, $profit] = $this->courierAndProfit($sheet, $sale, $cost, $row);
-                }
-                foreach (['SALE' => $sale, 'COST' => $cost, 'COURIER' => $courier, 'PROFIT' => $profit] as $suffix => $cell) {
-                    $this->name($book, $sheet, 'ORDER_'.$order['delivery_id'].'_'.$suffix, $cell);
-                }
-                $daySales[] = $sale;
-                $dayCosts[] = $cost;
-                $dayCourier[] = $courier;
-                $row += 2;
-            }
-            $this->heading($sheet, $row++, __('accounting.export.day_summary', ['date' => $date->format('d.m.Y')]), 'FF283046', 12);
-            $day = [];
-            $day['sales'] = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.sales_total'), $this->sum($daySales), true);
-            $day['cost'] = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.purchase_total'), $this->completeSum($dayCosts, true), true);
-            $this->formulaRow($sheet, $row++, __('accounting.export.gross_profit'), '=IF(COUNT('.$day['cost'].')=1,ROUND('.$day['sales'].'-'.$day['cost'].',2),"")');
-            $day['courier'] = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.courier_total'), $this->completeSum($dayCourier, true), true);
-            $expenseCells = [];
-            foreach (['DRIVER' => 'driver_fuel', 'BOOST' => 'boost', 'OTHER' => 'other'] as $suffix => $label) {
-                $cell = 'D'.$row;
-                $this->label($sheet, $row, __('accounting.export.'.$label));
-                $this->input($sheet, $cell);
-                $sheet->getRowDimension($row++)->setRowHeight(26);
-                $expenseCells[] = $cell;
-                $this->name($book, $sheet, 'DAY_'.$date->format('Ymd').'_'.$suffix, $cell);
-            }
-            $day['expenses'] = 'D'.$row;
-            $refs = implode(',', $expenseCells);
-            $this->formulaRow($sheet, $row++, __('accounting.export.total_expenses'), '=IF(OR(NOT(ISNUMBER('.$day['courier'].')),COUNT('.$refs.')<>COUNTA('.$refs.'),MIN('.$refs.')<0),"",ROUND(SUM('.$refs.','.$day['courier'].'),2))', true);
-            $day['full_cost'] = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.full_cost'), $this->completeSum([$day['cost'], $day['expenses']], true), true);
-            $day['profit'] = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.final_profit'), '=IF(ISNUMBER('.$day['full_cost'].'),ROUND('.$day['sales'].'-'.$day['full_cost'].',2),"")', true);
-            $sheet->getStyle('A'.($row - 1).':D'.($row - 1))->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE4F5E9');
-            foreach ($day as $suffix => $cell) {
-                $period[$suffix][] = $cell;
-                $this->name($book, $sheet, 'DAY_'.$date->format('Ymd').'_'.strtoupper($suffix), $cell);
-            }
-            $row += 2;
+
+        if ($dates === []) {
+            $this->mergedText($sheet, 'A7:R7', __('accounting.no_orders'));
+            $sheet->getRowDimension(7)->setRowHeight(26);
+            $row = 9;
         }
-        if (count($period['sales']) > 1) {
-            $this->heading($sheet, $row++, __('accounting.export.period_total'), 'FF283046', 12);
-            foreach (['sales' => 'sales_total', 'cost' => 'purchase_total', 'courier' => 'courier_total', 'expenses' => 'total_expenses', 'full_cost' => 'full_cost', 'profit' => 'final_profit'] as $key => $label) {
-                $cell = 'D'.$row;
-                $formula = $key === 'sales' ? $this->sum($period[$key]) : $this->completeSum($period[$key]);
-                $this->formulaRow($sheet, $row++, __('accounting.export.'.$label), $formula, true);
-                $this->name($book, $sheet, 'PERIOD_'.strtoupper($key), $cell);
-            }
-        } else {
-            foreach ($period as $key => $cells) {
-                $this->name($book, $sheet, 'PERIOD_'.strtoupper($key), $cells[0]);
-            }
-        }
-        $sheet->getStyle('A1:D'.($row - 1))->getAlignment()->setVertical('center');
-        $sheet->getPageSetup()->setPrintArea('A1:D'.($row - 1));
+        $this->writePeriodTotals($book, $sheet, $row);
+        $sheet->getStyle('A1:R'.($row + 1))->getAlignment()->setVertical('center');
+        $sheet->getPageSetup()->setPrintArea('A1:R'.($row + 1));
+        $this->addOrderBankReviews($sheet, $reviewBlocks, $dailyTotals, $row - 1);
+        $this->writePayrollSheet($book, $data);
+        $this->writeBankReviewSheet($book, $data);
         $book->setActiveSheetIndex(0);
 
         return $book;
     }
 
-    protected function singleOrder(Spreadsheet $book, Worksheet $sheet, array $order, ?array $line, int &$row): array
+    private function prepareOrdersSheet(Worksheet $sheet, array $data): void
     {
-        $this->mergedText($sheet, 'A'.$row.':D'.$row, $line['name'] ?? __('accounting.export.item_missing'));
-        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setBold(true);
-        $sheet->getStyle('A'.$row.':D'.$row)->getAlignment()->setWrapText(true);
-        $sheet->getRowDimension($row++)->setRowHeight(34);
-        $this->mergedText($sheet, 'A'.$row.':D'.$row, trim(($line['supplier_name'] ?? '').' · '.($line['sku'] ?? ''), ' ·'));
-        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setSize(9)->getColor()->setARGB('FF667085');
-        $sheet->getRowDimension($row++)->setRowHeight(18);
-        $quantity = $line['qty'] ?? ($order['product_revenue_cents'] > 0 ? 1 : 0);
-        if ($quantity !== 1) {
-            $this->text($sheet, 'A'.$row, __('accounting.export.quantity'));
-            $sheet->setCellValueExplicit('B'.$row, $quantity, DataType::TYPE_NUMERIC);
-            $this->text($sheet, 'C'.$row, __('accounting.export.unit_sale'));
-            $this->money($sheet, 'D'.$row, $line['unit_sale_cents'] ?? $order['product_revenue_cents']);
-            $quantityCell = 'B'.$row++;
+        foreach (['A' => 13, 'B' => 18, 'C' => 16, 'D' => 28, 'E' => 8, 'F' => 21, 'G' => 15, 'H' => 14, 'I' => 13, 'J' => 25, 'K' => 16, 'L' => 19, 'M' => 15, 'N' => 15, 'O' => 15, 'P' => 12, 'Q' => 16, 'R' => 21] as $column => $width) {
+            $sheet->getColumnDimension($column)->setWidth($width);
         }
-        $sale = 'D'.$row;
-        $this->moneyRow($sheet, $row++, __('accounting.export.order_sale_total'), $order['total_cents'], true);
-        if ($order['shipping_cents'] !== 0) {
-            $this->moneyRow($sheet, $row++, __('accounting.export.shipping_once'), $order['shipping_cents']);
+        foreach (['S','T','U','V','W','X','Y','Z','AA','AB','AC','AD','AE'] as $column) {
+            $sheet->getColumnDimension($column)->setVisible(false);
         }
-        $unitCost = 'D'.$row;
-        $this->label($sheet, $row, __('accounting.export.purchase_unit'));
-        $this->input($sheet, $unitCost);
-        $sheet->getRowDimension($row++)->setRowHeight(28);
-        $cost = $unitCost;
-        if ($quantity !== 1) {
-            $cost = 'D'.$row;
-            $this->formulaRow($sheet, $row++, __('accounting.export.order_cost_total'), '=IF('.$quantityCell.'=0,0,IF(AND(ISNUMBER('.$unitCost.'),'.$unitCost.'>=0),ROUND('.$quantityCell.'*'.$unitCost.',2),""))', true);
+        $sheet->setShowGridlines(false);
+        $sheet->freezePane('A7');
+        $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
+            ->setPaperSize(PageSetup::PAPERSIZE_A3)->setFitToWidth(1)->setFitToHeight(0);
+        $this->banner($sheet, 2, 'R', 'IAPI.GE | '.__('accounting.title'));
+        $this->mergedText($sheet, 'A3:R3', $data['from'].' — '.$data['to'].'   ·   '.__('accounting.export.xlsx_help'));
+        $sheet->getStyle('A3:R3')->getAlignment()->setWrapText(true);
+        $sheet->getRowDimension(3)->setRowHeight(32);
+        if (! empty($data['sheet_input_warning'])) {
+            $this->mergedText($sheet, 'A4:R4', $data['sheet_input_warning']);
+            $this->fill($sheet, 'A4:R4', self::MANUAL);
+            $sheet->getStyle('A4:R4')->getAlignment()->setWrapText(true);
+            $sheet->getRowDimension(4)->setRowHeight(30);
         }
-        [$courier, $profit] = $this->courierAndProfit($sheet, $sale, $cost, $row);
-        if ($line !== null) {
-            $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_UNIT_COST', $unitCost);
-            $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_COST', $cost);
-            $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_PROFIT', $profit);
-        }
-
-        return [$sale, $cost, $courier, $profit];
+        $this->mergedText($sheet, 'A5:R5', __('accounting.bank.xlsx_local_note'));
+        $sheet->getStyle('A5:R5')->getAlignment()->setWrapText(true);
+        $sheet->getRowDimension(5)->setRowHeight(25);
+        $this->headers($sheet, 6, [
+            'A' => 'date', 'B' => 'customer', 'C' => 'phone', 'D' => 'product', 'E' => 'quantity', 'F' => 'payment',
+            'G' => 'unit_purchase_short', 'H' => 'base_unit_sale', 'I' => 'courier_short', 'J' => 'address', 'K' => 'status',
+            'L' => 'operator', 'M' => 'realization', 'N' => 'full_cost_short', 'O' => 'profit_before_daily',
+            'P' => 'commission', 'Q' => 'supplier', 'R' => 'order_number',
+        ], 'R', self::NAVY);
     }
 
-    protected function courierAndProfit(Worksheet $sheet, string $sale, string $cost, int &$row): array
+    private function writeLine(Spreadsheet $book, Worksheet $sheet, array $order, array $line, int $row, bool $first): void
     {
-        // Courier expense is entered once for the entire order (including multi-item orders).
-        $courier = 'D'.$row;
-        $this->label($sheet, $row, __('accounting.export.courier_fee'));
-        $this->input($sheet, $courier);
-        $sheet->getRowDimension($row++)->setRowHeight(28);
-        $profit = 'D'.$row;
-        $this->formulaRow($sheet, $row++, __('accounting.export.order_profit'), '=IF(AND(ISNUMBER('.$cost.'),'.$cost.'>=0,ISNUMBER('.$courier.'),'.$courier.'>=0),ROUND('.$sale.'-'.$cost.'-'.$courier.',2),"")', true);
-
-        return [$courier, $profit];
-    }
-
-    protected function completeSum(array $cells, bool $nonnegative = false): string
-    {
-        if ($cells === []) {
-            return '=0';
+        $code = (string) ($order['payment_code'] ?? $order['payment'] ?? '');
+        $address = trim((string) ($order['address'] ?? ''));
+        $city = trim((string) ($order['city'] ?? ''));
+        if ($city !== '' && mb_stripos($address, $city) === false) {
+            $address = $address === '' ? $city : $city.', '.$address;
         }
-        $refs = implode(',', $cells);
-
-        return '=IF(AND(COUNT('.$refs.')='.count($cells).($nonnegative ? ',MIN('.$refs.')>=0' : '').'),SUM('.$refs.'),"")';
+        $delivered = $order['status'] === 'delivered';
+        $pickedUp = $order['status'] === 'picked_up' || ! empty($order['picked_up']);
+        $status = $delivered ? __('accounting.status_delivered') : ($pickedUp ? __('accounting.export.picked_up') : __('accounting.status_active'));
+        $this->date($sheet, 'A'.$row, $order['delivery_date']);
+        foreach ([
+            'B' => $order['customer_name'], 'C' => $order['phone'], 'D' => $line['name'],
+            'F' => $order['payment_label'] ?? $code, 'J' => $address, 'K' => $status, 'L' => $order['operator_name'] ?? null,
+            'Q' => $line['supplier_name'] ?? $order['supplier_group'], 'R' => $order['order_number'],
+        ] as $col => $value) {
+            $this->text($sheet, $col.$row, trim((string) $value) !== '' ? (string) $value : '—');
+        }
+        $sheet->setCellValueExplicit('E'.$row, (int) $line['qty'], DataType::TYPE_NUMERIC);
+        $sheet->setCellValueExplicit('H'.$row, $line['unit_sale_cents'] / 100, DataType::TYPE_NUMERIC);
+        $this->input($sheet, 'G'.$row, $line['purchase_unit_cost'] ?? null);
+        if ($first) {
+            $this->input($sheet, 'I'.$row, $order['courier_cost'] ?? null);
+            $this->input($sheet, 'U'.$row, $order['order_other_cost'] ?? null);
+        }
+        $sheet->setCellValueExplicit('V'.$row, (self::INSTALLMENT_PERCENT[$code] ?? 0) / 100, DataType::TYPE_NUMERIC);
+        $sheet->setCellValueExplicit('Y'.$row, $first ? 1 : 0, DataType::TYPE_NUMERIC);
+        $this->formula($sheet, 'S'.$row, '=ROUND(H'.$row.'*E'.$row.',2)');
+        $this->formula($sheet, 'T'.$row, '=IF(E'.$row.'=0,0,IF(AND(ISNUMBER(G'.$row.'),G'.$row.'>=0),ROUND(G'.$row.'*E'.$row.',2),""))');
+        $this->formula($sheet, 'M'.$row, '=ROUND(S'.$row.'*(1+V'.$row.'),2)');
+        $this->formula($sheet, 'P'.$row, '=ROUND(S'.$row.'*2%,2)');
+        $this->formula($sheet, 'Z'.$row, '=IF(AND(ISNUMBER(T'.$row.'),'.self::validOptionalCost('I'.$row).','.self::validOptionalCost('U'.$row).'),0,1)');
+        $this->formula($sheet, 'N'.$row, '=IF(Z'.$row.'=0,ROUND(SUM(T'.$row.',I'.$row.',U'.$row.',P'.$row.'),2),"")');
+        $this->formula($sheet, 'O'.$row, '=IF(ISNUMBER(N'.$row.'),ROUND(M'.$row.'-N'.$row.',2),"")');
+        $this->formula($sheet, 'W'.$row, $code === 'cash' ? '=M'.$row : '=0');
+        $this->formula($sheet, 'X'.$row, $delivered ? '=M'.$row : '=0');
+        if (isset($line['item_id'])) {
+            foreach (['UNIT_COST' => 'G', 'COST' => 'T', 'PROFIT' => 'O'] as $key => $column) {
+                $this->name($book, $sheet, 'ITEM_'.$line['item_id'].'_'.$key, $column.$row);
+            }
+        }
+        foreach (['G','H','I','M','N','O','P'] as $col) {
+            $this->formatMoney($sheet, $col.$row);
+        }
+        $this->fill($sheet, 'H'.$row, self::FORMULA);
+        $this->fill($sheet, 'M'.$row.':P'.$row, self::FORMULA);
+        if ($delivered || $pickedUp) {
+            $this->fill($sheet, 'K'.$row, $delivered ? self::PROFIT : self::FORMULA);
+        }
+        $sheet->getStyle('A'.$row.':R'.$row)->getAlignment()->setWrapText(true);
+        $sheet->getStyle('A'.$row.':R'.$row)->getBorders()->getBottom()->setBorderStyle(Border::BORDER_HAIR)->getColor()->setARGB('FFDCE3EB');
+        $sheet->getRowDimension($row)->setRowHeight(max(31, min(78, 13 * max(2, (int) ceil(mb_strlen($address) / 26), (int) ceil(mb_strlen((string) $line['name']) / 28)))));
     }
 
-    protected function sum(array $cells): string
+    private function writeOrderReferences(Spreadsheet $book, Worksheet $sheet, string $id, int $first, int $last): void
     {
-        return $cells === [] ? '=0' : '=SUM('.implode(',', $cells).')';
+        $this->formula($sheet, 'AC'.$first, '=SUM(M'.$first.':M'.$last.')');
+        $this->formula($sheet, 'AD'.$first, '=IF(COUNT(T'.$first.':T'.$last.')='.($last - $first + 1).',SUM(T'.$first.':T'.$last.'),"")');
+        $this->formula($sheet, 'AE'.$first, '=IF(COUNT(O'.$first.':O'.$last.')='.($last - $first + 1).',SUM(O'.$first.':O'.$last.'),"")');
+        foreach (['SALE' => 'AC', 'COST' => 'AD', 'COURIER' => 'I', 'PROFIT' => 'AE'] as $key => $column) {
+            $this->name($book, $sheet, 'ORDER_'.$id.'_'.$key, $column.$first);
+        }
     }
 
-    protected function heading(Worksheet $sheet, int $row, string $text, string $background, int $size, string $foreground = 'FFFFFFFF'): void
+    private function writeExcludedDelivery(Worksheet $sheet, int $row, array $entry): void
     {
-        $this->mergedText($sheet, 'A'.$row.':D'.$row, $text);
-        $sheet->getStyle('A'.$row.':D'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB($background);
-        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setBold(true)->setSize($size)->getColor()->setARGB($foreground);
+        $held = $entry['delivery_status'] === 'held';
+        $this->date($sheet, 'A'.$row, $entry['date']);
+        foreach (['B' => $entry['customer_name'], 'F' => $entry['payment_label'] ?? '—',
+            'K' => __($held ? 'accounting.status_held' : 'accounting.status_cancelled'),
+            'L' => $entry['operator_name'] ?? '—', 'R' => $entry['order_number']] as $col => $value) {
+            $this->text($sheet, $col.$row, (string) $value);
+        }
+        // These rows are present for status review. They have no order values,
+        // flags or formulas that could contribute to any financial subtotal.
+        $range = 'A'.$row.':R'.$row;
+        $this->fill($sheet, $range, $held ? 'FFE4D0FA' : 'FFF8D7DA');
+        $sheet->getStyle($range)->getAlignment()->setWrapText(true);
+        $sheet->getStyle('K'.$row)->getFont()->setBold(true);
         $sheet->getRowDimension($row)->setRowHeight(28);
     }
 
-    protected function detail(Worksheet $sheet, int $row, string $label, string $value): void
+    private function writeDayTotals(Spreadsheet $book, Worksheet $sheet, string $date, array $expense, int $row, int $start): void
     {
-        $this->text($sheet, 'A'.$row, $label);
-        $this->mergedText($sheet, 'B'.$row.':D'.$row, $value);
-        $sheet->getRowDimension($row)->setRowHeight(22);
+        $this->totalsHeader($sheet, $row, 'day_totals');
+        $row++;
+        $this->styleTotals($sheet, $row);
+        $this->date($sheet, 'A'.$row, $date);
+        $last = $row - 2;
+        foreach (['B' => 'Y', 'C' => 'W', 'D' => 'X', 'E' => 'E', 'G' => 'T', 'H' => 'S', 'M' => 'M', 'P' => 'P', 'Q' => 'Z'] as $target => $source) {
+            $this->formula($sheet, $target.$row, $start <= $last ? '=SUM('.$source.$start.':'.$source.$last.')' : '=0');
+        }
+        foreach (['I' => 'I', 'L' => 'U'] as $target => $source) {
+            $this->formula($sheet, $target.$row, $start <= $last ? '=SUMIF('.$source.$start.':'.$source.$last.',">=0")' : '=0');
+        }
+        foreach (['F' => 'other', 'J' => 'fuel', 'K' => 'boost'] as $col => $key) {
+            $this->input($sheet, $col.$row, $expense[$key] ?? null);
+        }
+        $this->formula($sheet, 'AA'.$row, '=IF(AND('.self::validOptionalCost('F'.$row).','.self::validOptionalCost('J'.$row).','.self::validOptionalCost('K'.$row).'),ROUND(SUM(F'.$row.',I'.$row.',J'.$row.':L'.$row.',P'.$row.'),2),"")');
+        $this->formula($sheet, 'N'.$row, '=IF(ISNUMBER(AA'.$row.'),ROUND(SUM(G'.$row.',AA'.$row.'),2),"")');
+        $this->formula($sheet, 'O'.$row, '=IF(ISNUMBER(N'.$row.'),ROUND(M'.$row.'-N'.$row.',2),"")');
+        $sheet->setCellValueExplicit('AB'.$row, 1, DataType::TYPE_NUMERIC);
+        $key = str_replace('-', '', $date);
+        foreach ($this->totalsNames() as $suffix => $col) {
+            $this->name($book, $sheet, 'DAY_'.$key.'_'.$suffix, $col.$row);
+        }
     }
 
-    protected function label(Worksheet $sheet, int $row, string $label): void
+    private function writePeriodTotals(Spreadsheet $book, Worksheet $sheet, int $row): void
     {
-        $this->mergedText($sheet, 'A'.$row.':C'.$row, $label);
-        $sheet->getStyle('A'.$row.':C'.$row)->getAlignment()->setWrapText(true);
+        $this->totalsHeader($sheet, $row, 'period_total');
+        $this->styleTotals($sheet, $row + 1);
+        $this->text($sheet, 'A'.($row + 1), __('accounting.export.total_short'));
+        $last = $row - 1;
+        $markers = '$AB$7:$AB$'.$last;
+        $total = $row + 1;
+        foreach (['B','C','D','E','F','G','H','I','J','K','L','M','P','Q'] as $col) {
+            $this->formula($sheet, $col.$total, '=SUMIF('.$markers.',1,'.$col.'7:'.$col.$last.')');
+        }
+        $expenses = 'AA7:AA'.$last;
+        $this->formula($sheet, 'AA'.$total, '=IF(COUNT('.$expenses.')=SUM('.$markers.'),ROUND(SUM('.$expenses.'),2),"")');
+        $this->formula($sheet, 'N'.$total, '=IF(ISNUMBER(AA'.$total.'),ROUND(SUM(G'.$total.',AA'.$total.'),2),"")');
+        $this->formula($sheet, 'O'.$total, '=IF(ISNUMBER(N'.$total.'),ROUND(M'.$total.'-N'.$total.',2),"")');
+        foreach ($this->totalsNames() as $suffix => $col) {
+            $this->name($book, $sheet, 'PERIOD_'.$suffix, $col.$total);
+        }
     }
 
-    protected function moneyRow(Worksheet $sheet, int $row, string $label, int $cents, bool $bold = false): void
+    private function totalsNames(): array
     {
-        $this->label($sheet, $row, $label);
-        $this->money($sheet, 'D'.$row, $cents);
-        $this->rowStyle($sheet, $row, $bold);
+        return ['SALES' => 'M', 'COST' => 'G', 'COURIER' => 'I', 'OTHER' => 'F', 'DRIVER' => 'J', 'BOOST' => 'K', 'EXPENSES' => 'AA', 'FULL_COST' => 'N', 'PROFIT' => 'O', 'COMMISSION' => 'P'];
     }
 
-    protected function formulaRow(Worksheet $sheet, int $row, string $label, string $formula, bool $bold = false): void
+    private function totalsHeader(Worksheet $sheet, int $row, string $title): void
     {
-        $this->label($sheet, $row, $label);
-        $sheet->setCellValueExplicit('D'.$row, $formula, DataType::TYPE_FORMULA);
-        $this->rowStyle($sheet, $row, $bold);
+        $this->headers($sheet, $row, [
+            'A' => $title, 'B' => 'orders', 'C' => 'cash_due', 'D' => 'delivered_realization', 'E' => 'quantity',
+            'F' => 'other_short', 'G' => 'purchase_total_short', 'H' => 'base_sale_total', 'I' => 'courier_short',
+            'J' => 'fuel_short', 'K' => 'boost_short', 'L' => 'order_other_cost', 'M' => 'realization',
+            'N' => 'full_cost_short', 'O' => 'running_profit', 'P' => 'commission', 'Q' => 'missing_short',
+        ], 'R', self::TEAL);
     }
 
-    protected function rowStyle(Worksheet $sheet, int $row, bool $bold): void
+    private function styleTotals(Worksheet $sheet, int $row): void
     {
-        $sheet->getStyle('D'.$row)->getNumberFormat()->setFormatCode('#,##0.00');
-        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setBold($bold);
-        $sheet->getStyle('A'.$row.':D'.$row)->getBorders()->getBottom()->setBorderStyle(Border::BORDER_HAIR)->getColor()->setARGB('FFE4E7EC');
-        $sheet->getRowDimension($row)->setRowHeight(23);
+        $this->fill($sheet, 'A'.$row.':R'.$row, self::TOTAL);
+        $this->fill($sheet, 'O'.$row, self::PROFIT);
+        $sheet->getStyle('A'.$row.':R'.$row)->getFont()->setBold(true);
+        $sheet->getRowDimension($row)->setRowHeight(33);
+        foreach (['C','D','F','G','H','I','J','K','L','M','N','O','P'] as $col) {
+            $this->formatMoney($sheet, $col.$row);
+        }
     }
 
-    protected function mergedText(Worksheet $sheet, string $range, string $text): void
+    private function writePayrollSheet(Spreadsheet $book, array $data): void
+    {
+        $sheet = $book->createSheet()->setTitle(__('accounting.export.payroll_tab'));
+        $sheet->setShowGridlines(false);
+        foreach (['A' => 34, 'B' => 19, 'C' => 22, 'D' => 22] as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+        $this->banner($sheet, 2, 'D', 'IAPI.GE | '.__('accounting.export.payroll_title'));
+        $this->mergedText($sheet, 'A3:D3', __('accounting.export.payroll_period', ['from' => $data['from'], 'to' => $data['to']]));
+        $this->mergedText($sheet, 'A4:D4', __('accounting.export.payroll_help'));
+        $sheet->getStyle('A3:D4')->getAlignment()->setWrapText(true);
+        $sheet->getRowDimension(3)->setRowHeight(20);
+        $sheet->getRowDimension(4)->setRowHeight(44);
+        $this->headers($sheet, 6, ['A' => 'operator', 'B' => 'orders', 'C' => 'payroll_base', 'D' => 'payroll_commission'], 'D', self::NAVY);
+        $sheet->freezePane('A7');
+        $row = 7;
+        foreach ($data['payroll'] ?? [] as $entry) {
+            $this->text($sheet, 'A'.$row, (string) $entry['operator_name']);
+            foreach (['B' => $entry['orders'], 'C' => $entry['base_cents'] / 100, 'D' => $entry['commission_cents'] / 100] as $col => $amount) {
+                $sheet->setCellValueExplicit($col.$row, $amount, DataType::TYPE_NUMERIC);
+            }
+            $sheet->getRowDimension($row++)->setRowHeight(22);
+        }
+        if ($row === 7) {
+            $this->mergedText($sheet, 'A7:D7', __('accounting.export.payroll_empty'));
+            $sheet->getRowDimension(7)->setRowHeight(25);
+            $row++;
+        }
+        $this->text($sheet, 'A'.$row, __('accounting.export.total_short'));
+        foreach (['B','C','D'] as $col) {
+            $this->formula($sheet, $col.$row, '=SUM('.$col.'7:'.$col.($row - 1).')');
+        }
+        $this->fill($sheet, 'A'.$row.':D'.$row, self::TOTAL);
+        $sheet->getStyle('A7:D'.$row)->getAlignment()->setVertical('center')->setWrapText(true);
+        $sheet->getStyle('A'.$row.':D'.$row)->getFont()->setBold(true);
+        $sheet->getRowDimension($row)->setRowHeight(25);
+        $this->formatMoney($sheet, 'C7:D'.$row);
+    }
+
+    private function addOrderBankReviews(Worksheet $sheet, array $blocks, array $dailyTotals, int $last): void
+    {
+        // Keep payment in F. Inserting after all financial formulas and named ranges
+        // are assembled lets PhpSpreadsheet relocate their references together.
+        $sheet->insertNewColumnBefore('G');
+        $sheet->getColumnDimension('G')->setWidth(23);
+        $this->text($sheet, 'G6', __('accounting.export.bank_review_status'));
+        $sheet->setAutoFilter('A6:S'.max(7, $last));
+        foreach ($dailyTotals as $row) {
+            $this->fill($sheet, 'G'.$row, self::TOTAL);
+        }
+        if ($blocks === []) {
+            return;
+        }
+
+        $labels = $this->bankReviewLabels();
+        $unavailable = __('accounting.bank.not_applicable');
+        $validation = $this->bankReviewValidation($labels);
+        foreach ($blocks as [$first, $end, $entry]) {
+            $state = MonthlyOrderBankReview::reportStatus($entry);
+            $reviewable = $state !== MonthlyOrderBankReview::NOT_APPLICABLE;
+            $this->text($sheet, 'G'.$first, $labels[$state] ?? $unavailable);
+            if ($reviewable) {
+                $sheet->setDataValidation('G'.$first, clone $validation);
+            }
+            // A multi-item delivery has one decision. All its lines still show
+            // that status so they stay together when the review column is filtered.
+            for ($row = $first + 1; $row <= $end; $row++) {
+                $this->formula($sheet, 'G'.$row, '=G'.$first);
+            }
+        }
+        $this->bankStatusStyles($sheet, 'G', $last, $this->bankReviewColours($labels, $unavailable));
+    }
+
+    private function writeBankReviewSheet(Spreadsheet $book, array $data): void
+    {
+        $sheet = $book->createSheet()->setTitle(__('accounting.bank.tab'));
+        $sheet->setSheetState(Worksheet::SHEETSTATE_HIDDEN);
+        $sheet->setShowGridlines(false);
+        $sheet->freezePane('A7');
+        foreach (['A' => 15, 'B' => 22, 'C' => 32, 'D' => 21, 'E' => 23, 'F' => 22, 'G' => 16, 'H' => 20, 'I' => 21, 'J' => 41] as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+        $this->banner($sheet, 2, 'J', 'IAPI.GE | '.__('accounting.bank.tab'));
+        $this->mergedText($sheet, 'A3:J3', $data['from'].' — '.$data['to']);
+        $this->mergedText($sheet, 'A4:J4', __('accounting.bank.xlsx_local_note'));
+        $sheet->getStyle('A3:J4')->getAlignment()->setVertical('center')->setWrapText(true);
+        $sheet->getRowDimension(3)->setRowHeight(21);
+        $sheet->getRowDimension(4)->setRowHeight(30);
+        $this->headers($sheet, 6, [
+            'A' => 'date', 'B' => 'bank_name', 'C' => 'payment', 'D' => 'order_number', 'E' => 'customer',
+            'F' => 'operator', 'G' => 'amount', 'H' => 'bank_delivery_status', 'I' => 'bank_review_status', 'J' => 'bank_review_comment',
+        ], 'J', self::NAVY);
+
+        $banks = ['bog' => 0, 'tbc' => 1, 'credo' => 2];
+        $types = ['transfer' => 0, 'installment' => 1];
+        $rows = $data['bank_rows'] ?? [];
+        $sortKey = static fn (array $row): array => [$banks[$row['bank'] ?? ''] ?? 3, $types[$row['type'] ?? ''] ?? 2,
+            $row['payment_label'] ?? '', $row['date'], $row['order_number']];
+        usort($rows, static fn (array $a, array $b): int => $sortKey($a) <=> $sortKey($b));
+        $reviewLabels = $this->bankReviewLabels();
+        $reviewUnavailable = __('accounting.bank.not_applicable');
+        $deliveryLabels = [
+            'active' => __('accounting.status_active'), 'picked_up' => __('accounting.export.picked_up'),
+            'delivered' => __('accounting.status_delivered'), 'held' => __('accounting.status_held'),
+            'cancelled' => __('accounting.status_cancelled'), 'inactive' => __('accounting.bank.inactive_delivery'),
+        ];
+        $validation = $this->bankReviewValidation($reviewLabels);
+
+        $r = 7;
+        foreach ($rows as $entry) {
+            $this->date($sheet, 'A'.$r, $entry['date']);
+            $bankCode = $entry['bank'] ?? '';
+            $bank = $entry['bank_label'] ?? (isset($banks[$bankCode]) ? __('accounting.bank.'.$bankCode) : '—');
+            $type = $entry['type'] ?? '';
+            $method = $entry['payment_label'] ?? (isset($types[$type]) ? __('accounting.bank.'.$type) : '—');
+            $deliveryStatus = $entry['delivery_status'] ?? 'active';
+            $reviewStatus = MonthlyOrderBankReview::reportStatus($entry);
+            $canReview = $reviewStatus !== MonthlyOrderBankReview::NOT_APPLICABLE;
+            foreach ([
+                'B' => $bank, 'C' => $method, 'D' => $entry['order_number'], 'E' => $entry['customer_name'],
+                'F' => $entry['operator_name'] ?? '—', 'H' => $deliveryLabels[$deliveryStatus] ?? $deliveryLabels['inactive'],
+                'I' => $reviewLabels[$reviewStatus] ?? $reviewUnavailable, 'J' => $entry['comment'] ?? '',
+            ] as $col => $value) {
+                $this->text($sheet, $col.$r, (string) $value);
+            }
+            $sheet->setCellValueExplicit('G'.$r, $entry['amount_cents'] / 100, DataType::TYPE_NUMERIC);
+            if ($canReview) {
+                $sheet->setDataValidation('I'.$r, clone $validation);
+            }
+            $sheet->getRowDimension($r++)->setRowHeight(max(25, min(90, 16 * (int) ceil(mb_strlen((string) ($entry['comment'] ?? '')) / 43))));
+        }
+        $last = max(7, $r - 1);
+        $sheet->setAutoFilter('A6:J'.$last);
+        if ($rows === []) {
+            $this->mergedText($sheet, 'A8:J8', __('accounting.bank.xlsx_empty'));
+            $sheet->getRowDimension(8)->setRowHeight(25);
+
+            return;
+        }
+        $this->formatMoney($sheet, 'G7:G'.$last);
+        $this->fill($sheet, 'J7:J'.$last, self::MANUAL);
+        $sheet->getStyle('A7:J'.$last)->getAlignment()->setVertical('center')->setWrapText(true);
+        $sheet->getStyle('H7:I'.$last)->getFont()->setBold(true);
+        $green = [self::PROFIT, 'FF124B2B'];
+        $red = ['FFF8D7DA', 'FF8C2430'];
+        $this->bankStatusStyles($sheet, 'H', $last, [
+            $deliveryLabels['delivered'] => $green, $deliveryLabels['cancelled'] => $red,
+            $deliveryLabels['held'] => ['FFE4D0FA', 'FF6023A1'],
+        ]);
+        $this->bankStatusStyles($sheet, 'I', $last, $this->bankReviewColours($reviewLabels, $reviewUnavailable));
+    }
+
+    private function bankReviewLabels(): array
+    {
+        return ['pending' => __('accounting.bank.pending'), 'confirmed' => __('accounting.bank.confirmed'),
+            'rejected' => __('accounting.bank.rejected')];
+    }
+
+    private function bankReviewValidation(array $labels): DataValidation
+    {
+        return (new DataValidation)
+            ->setType(DataValidation::TYPE_LIST)
+            ->setFormula1('"'.implode(',', $labels).'"')
+            ->setAllowBlank(false)
+            ->setShowDropDown(true)
+            ->setErrorStyle(DataValidation::STYLE_STOP)
+            ->setShowErrorMessage(true)
+            ->setErrorTitle(__('accounting.bank.status_error_title'))
+            ->setError(__('accounting.bank.status_error'));
+    }
+
+    private function bankReviewColours(array $labels, string $unavailable): array
+    {
+        return [$labels['confirmed'] => [self::PROFIT, 'FF124B2B'], $labels['rejected'] => ['FFF8D7DA', 'FF8C2430'],
+            $unavailable => ['FFE8EBEF', 'FF526070']];
+    }
+
+    private function bankStatusStyles(Worksheet $sheet, string $column, int $last, array $colours): void
+    {
+        $rules = [];
+        foreach ($colours as $label => [$background, $foreground]) {
+            $rule = (new Conditional)->setConditionType(Conditional::CONDITION_EXPRESSION)
+                ->addCondition('$'.$column.'7="'.$label.'"');
+            $rule->getStyle()->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB($background);
+            $rule->getStyle()->getFont()->setBold(true)->getColor()->setARGB($foreground);
+            $rules[] = $rule;
+        }
+        $sheet->getStyle($column.'7:'.$column.$last)->setConditionalStyles($rules);
+    }
+
+    private static function validOptionalCost(string $cell): string
+    {
+        return 'OR('.$cell.'="",AND(ISNUMBER('.$cell.'),'.$cell.'>=0))';
+    }
+
+    private function headers(Worksheet $sheet, int $row, array $keys, string $last, string $colour): void
+    {
+        foreach ($keys as $col => $key) {
+            $this->text($sheet, $col.$row, __('accounting.export.'.$key));
+        }
+        $range = 'A'.$row.':'.$last.$row;
+        $this->fill($sheet, $range, $colour);
+        $sheet->getStyle($range)->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $sheet->getStyle($range)->getAlignment()->setVertical('center')->setHorizontal('center')->setWrapText(true);
+        $sheet->getRowDimension($row)->setRowHeight(38);
+    }
+
+    private function banner(Worksheet $sheet, int $row, string $last, string $label): void
+    {
+        $range = 'A'.$row.':'.$last.$row;
+        $this->mergedText($sheet, $range, $label);
+        $this->fill($sheet, $range, self::NAVY);
+        $sheet->getStyle($range)->getFont()->setBold(true)->setSize($row === 2 ? 15 : 12)->getColor()->setARGB('FFFFFFFF');
+        $sheet->getStyle($range)->getAlignment()->setVertical('center');
+        $sheet->getRowDimension($row)->setRowHeight(31);
+    }
+
+    private function fill(Worksheet $sheet, string $range, string $colour): void
+    {
+        $sheet->getStyle($range)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB($colour);
+    }
+
+    private function mergedText(Worksheet $sheet, string $range, string $value): void
     {
         $sheet->mergeCells($range);
-        $this->text($sheet, explode(':', $range)[0], $text);
+        $this->text($sheet, strstr($range, ':', true), $value);
     }
 
-    protected function text(Worksheet $sheet, string $cell, string $text): void
+    private function text(Worksheet $sheet, string $cell, string $value): void
     {
-        $sheet->setCellValueExplicit($cell, $text, DataType::TYPE_STRING);
+        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
     }
 
-    protected function money(Worksheet $sheet, string $cell, int $cents): void
+    private function formula(Worksheet $sheet, string $cell, string $formula): void
     {
-        $sheet->setCellValueExplicit($cell, $cents / 100, DataType::TYPE_NUMERIC);
-        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->setCellValueExplicit($cell, $formula, DataType::TYPE_FORMULA);
     }
 
-    protected function name(Spreadsheet $book, Worksheet $sheet, string $name, string $cell): void
+    private function formatMoney(Worksheet $sheet, string $range): void
     {
-        $book->addNamedRange(new NamedRange($name, $sheet, '$'.substr($cell, 0, 1).'$'.substr($cell, 1)));
+        $sheet->getStyle($range)->getNumberFormat()->setFormatCode(self::MONEY_FORMAT);
     }
 
-    protected function input(Worksheet $sheet, string $cell): void
+    private function date(Worksheet $sheet, string $cell, string $date): void
     {
-        $sheet->getStyle($cell)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFFF2CC');
-        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->setCellValueExplicit($cell, Date::PHPToExcel(new DateTimeImmutable($date)), DataType::TYPE_NUMERIC);
+        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('dd.mm.yyyy');
+    }
+
+    private function input(Worksheet $sheet, string $cell, int|float|null $amount): void
+    {
+        if ($amount !== null) {
+            $sheet->setCellValueExplicit($cell, $amount, DataType::TYPE_NUMERIC);
+        }
+        $this->fill($sheet, $cell, self::MANUAL);
+        $this->formatMoney($sheet, $cell);
         $sheet->getCell($cell)->getDataValidation()->setType(DataValidation::TYPE_DECIMAL)
             ->setOperator(DataValidation::OPERATOR_BETWEEN)->setFormula1('0')->setFormula2('9999999999.99')
             ->setAllowBlank(true)->setErrorStyle(DataValidation::STYLE_STOP)->setShowErrorMessage(true)
             ->setErrorTitle(__('accounting.export.number_error_title'))->setError(__('accounting.export.number_error'));
+    }
+
+    private function name(Spreadsheet $book, Worksheet $sheet, string $name, string $cell): void
+    {
+        $address = preg_replace('/^([A-Z]+)([0-9]+)$/', '\$$1\$$2', $cell);
+        $book->addNamedRange(new NamedRange($name, $sheet, $address));
     }
 }

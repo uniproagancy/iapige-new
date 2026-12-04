@@ -4,6 +4,7 @@ namespace App\Services\Payments\Drivers;
 
 use App\Models\Order;
 use App\Models\PaymentTransaction;
+use App\Services\Payments\InstallmentBankStatus;
 use App\Services\Payments\PaymentDriver;
 use App\Services\Payments\PaymentLines;
 use Illuminate\Support\Facades\Cache;
@@ -13,10 +14,6 @@ use RuntimeException;
 
 class TbcInstallment implements PaymentDriver
 {
-    protected const STATUS_PENDING = 0;
-
-    protected const STATUS_SUCCESS = 2;
-
     public function start(Order $order, array $options = []): PaymentTransaction
     {
         $products = $this->products($order);
@@ -87,8 +84,26 @@ class TbcInstallment implements PaymentDriver
 
     public function confirm(PaymentTransaction $transaction): bool
     {
+        $state = $this->checkBankReply($transaction);
+        if (($status = InstallmentBankStatus::transactionStatus($state)) !== null) {
+            $transaction->newQuery()->whereKey($transaction->getKey())
+                ->whereIn('status', [PaymentTransaction::PENDING, PaymentTransaction::FAILED])
+                ->where('status', '!=', $status)
+                ->update(['status' => $status]);
+        }
+
+        return $state === InstallmentBankStatus::DISBURSED;
+    }
+
+    public function refreshBankReply(PaymentTransaction $transaction): void
+    {
+        $this->checkBankReply($transaction, requireKnownStatus: true);
+    }
+
+    private function checkBankReply(PaymentTransaction $transaction, bool $requireKnownStatus = false): ?string
+    {
         if (! $transaction->external_id) {
-            return false;
+            return null;
         }
 
         $response = Http::withToken($this->token())
@@ -107,26 +122,25 @@ class TbcInstallment implements PaymentDriver
                 'status' => $response->status(),
             ]);
 
-            return false;
+            return null;
         }
 
-        $data = $response->json() ?? [];
-        $status = $data['statusId'] ?? null;
+        $data = $response->json();
+        if (! is_array($data)) {
+            return null;
+        }
+
+        $state = InstallmentBankStatus::fromTbcResponse($data);
+        if ($requireKnownStatus && $state === null) {
+            return null;
+        }
 
         $transaction->update([
             'response' => array_merge((array) $transaction->response, ['last_check' => $data]),
             'checked_at' => now(),
         ]);
 
-        if ($status === self::STATUS_SUCCESS) {
-            return true;
-        }
-
-        if ($status !== null && $status !== self::STATUS_PENDING) {
-            $transaction->update(['status' => PaymentTransaction::FAILED]);
-        }
-
-        return false;
+        return $state;
     }
 
     public function handleCallback(array $payload): ?PaymentTransaction
@@ -150,7 +164,9 @@ class TbcInstallment implements PaymentDriver
             );
 
         if ($response->successful()) {
-            $transaction->update(['status' => PaymentTransaction::CANCELLED]);
+            $transaction->newQuery()->whereKey($transaction->getKey())
+                ->whereIn('status', [PaymentTransaction::PENDING, PaymentTransaction::FAILED])
+                ->update(['status' => PaymentTransaction::CANCELLED]);
         }
 
         return $response->successful();

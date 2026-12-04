@@ -1,0 +1,8 @@
+--- a/routes/console.php
++++ b/routes/console.php
+@@ -49,3 +49,5 @@
+ });
+ 
+ Schedule::command('sales-chat:prune-presence')->everyFiveMinutes();
++
++Schedule::command('orders:retry-unopened-followups')->everyMinute()->withoutOverlapping(5);

@@ -18,76 +18,116 @@ class DeliveryAccounting
 {
     public function data(string $from, string $to, User $actor): array
     {
+        $this->validateAccess($from, $to, $actor);
+
+        return DB::transaction(fn () => $this->deliveryReport($from, $to, $actor));
+    }
+
+    public function dataForExport(string $from, string $to, User $actor): array
+    {
+        $this->validateAccess($from, $to, $actor);
+        $report = DB::transaction(fn () => $this->deliveryReport($from, $to, $actor, true) + [
+            'payroll' => app(OperatorCommissionExportData::class)->period($from, $to),
+            'bank_rows' => app(BankPaymentReview::class)->report($from, $to, $actor),
+        ]);
+        $inputs = app(FinanceSheetInputs::class)->read($from, $to);
+        $report['orders'] = $report['orders']->map(function (array $order) use ($inputs): array {
+            $deliveryExpense = $inputs['deliveries'][$order['delivery_id']] ?? [];
+            $order['courier_cost'] = $deliveryExpense['courier'] ?? null;
+            $order['order_other_cost'] = $deliveryExpense['other'] ?? null;
+            $order['lines'] = $order['lines']->map(function (array $line) use ($inputs): array {
+                $line['purchase_unit_cost'] = $inputs['items'][$line['item_id']] ?? null;
+
+                return $line;
+            });
+
+            return $order;
+        });
+        $report['lines'] = $report['orders']->flatMap(fn (array $order) => $order['lines'])->values();
+        $report['sheet_days'] = $inputs['days'];
+        $report['sheet_input_warning'] = $inputs['available'] ? null : __('accounting.export.sheet_input_warning');
+
+        return $report;
+    }
+
+    private function validateAccess(string $from, string $to, User $actor): void
+    {
         if (! $actor->isAdmin()) {
             throw new AuthorizationException;
         }
         $this->validatePeriod($from, $to);
+    }
 
-        return DB::transaction(function () use ($from, $to, $actor) {
-            $deliveries = OrderDelivery::query()->visibleTo($actor)
-                ->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to)
-                ->whereHas('order', fn (Builder $order) => $order->where('status', '!=', Order::CANCELLED))
-                ->where(fn (Builder $query) => $query->where(fn (Builder $ready) => $ready->ready())
-                    ->orWhere('status', OrderDelivery::DELIVERED))
-                ->with(['order', 'items'])
-                ->orderBy('delivery_date')
-                ->orderBy(OrderDeliveryItem::select('supplier_name')->whereColumn('order_delivery_id', 'order_deliveries.id')->where('is_active', true)->orderBy('supplier_name')->limit(1))
-                ->orderBy('id')->get();
-            $methods = PaymentMethod::withTranslation()->whereIn('code', $deliveries->pluck('payment')->unique()->all())->get()->keyBy('code');
-            $groupsByDate = [];
-            $days = [];
-            $totals = $this->emptyTotals();
-            foreach ($deliveries as $delivery) {
-                $date = $delivery->delivery_date->toDateString();
-                $state = $delivery->status;
-                // Match the delivery board without splitting an order between suppliers.
-                $items = $delivery->items->sortBy(fn ($item) => mb_strtolower($item->supplier_name.'|'.$item->warehouse));
-                $supplierNames = $items->map(fn ($item) => trim((string) $item->supplier_name))->unique();
-                $supplier = $supplierNames->first() ?? '';
-                $group = match (true) {
-                    $supplierNames->count() > 1 => __('delivery.multi_supplier'),
-                    $supplier === '' => __('delivery.unassigned_supplier'),
-                    default => $supplier,
-                };
-                $order = [
-                    'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
-                    'order_number' => $delivery->order->number, 'delivery_date' => $date, 'status' => $state,
-                    'supplier_group' => $group,
-                    'customer_name' => $delivery->name, 'phone' => $delivery->phone, 'city' => $delivery->city, 'address' => $delivery->address,
-                    'payment' => $delivery->payment, 'payment_label' => $this->paymentLabel($delivery, $methods->get($delivery->payment)),
-                    'shipping_cents' => $this->cents($delivery->shipping),
-                    'total_cents' => $this->cents($delivery->total), 'product_revenue_cents' => $this->cents($delivery->subtotal),
-                    'lines' => collect(),
+    private function deliveryReport(string $from, string $to, User $actor, bool $export = false): array
+    {
+        $deliveries = OrderDelivery::query()->visibleTo($actor)
+            ->whereDate('delivery_date', '>=', $from)->whereDate('delivery_date', '<=', $to)
+            ->whereHas('order', fn (Builder $order) => $order->where('status', '!=', Order::CANCELLED))
+            ->where(fn (Builder $query) => $query->where(fn (Builder $ready) => $ready->ready())
+                ->orWhere('status', OrderDelivery::DELIVERED))
+            ->with(['order', 'items'])
+            ->when($export, fn (Builder $query) => $query->with('order.completedBy.user:id,name'))
+            ->orderBy('delivery_date')
+            ->orderBy(OrderDeliveryItem::select('supplier_name')->whereColumn('order_delivery_id', 'order_deliveries.id')->where('is_active', true)->orderBy('supplier_name')->limit(1))
+            ->orderBy('id')->get();
+        $methods = PaymentMethod::withTranslation()->whereIn('code', $deliveries->pluck('payment')->unique()->all())->get()->keyBy('code');
+        $groupsByDate = [];
+        $days = [];
+        $totals = $this->emptyTotals();
+        foreach ($deliveries as $delivery) {
+            $date = $delivery->delivery_date->toDateString();
+            $state = $delivery->status;
+            // Match the delivery board without splitting an order between suppliers.
+            $items = $delivery->items->sortBy(fn ($item) => mb_strtolower($item->supplier_name.'|'.$item->warehouse));
+            $supplierNames = $items->map(fn ($item) => trim((string) $item->supplier_name))->unique();
+            $supplier = $supplierNames->first() ?? '';
+            $group = match (true) {
+                $supplierNames->count() > 1 => __('delivery.multi_supplier'),
+                $supplier === '' => __('delivery.unassigned_supplier'),
+                default => $supplier,
+            };
+            $order = [
+                'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
+                'order_number' => $delivery->order->number, 'delivery_date' => $date, 'status' => $state,
+                'supplier_group' => $group,
+                'customer_name' => $delivery->name, 'phone' => $delivery->phone, 'city' => $delivery->city, 'address' => $delivery->address,
+                'payment' => $delivery->payment, 'payment_label' => $this->paymentLabel($delivery, $methods->get($delivery->payment)),
+                'shipping_cents' => $this->cents($delivery->shipping),
+                'total_cents' => $this->cents($delivery->total), 'product_revenue_cents' => $this->cents($delivery->subtotal),
+                'lines' => collect(),
+            ];
+            if ($export) {
+                $order['operator_name'] = $delivery->order->completedBy?->user?->name;
+                $order['picked_up'] = $delivery->isPickedUp();
+            }
+            foreach ($items as $item) {
+                $line = [
+                    'item_id' => $item->id, 'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
+                    'order_number' => $order['order_number'], 'delivery_date' => $date, 'status' => $state,
+                    'customer_name' => $delivery->name, 'phone' => $delivery->phone,
+                    'supplier_name' => $item->supplier_name, 'sku' => $item->sku, 'name' => $item->name,
+                    'qty' => $item->qty, 'unit_sale_cents' => $this->cents($item->price), 'sale_cents' => $this->cents($item->sum),
                 ];
-                foreach ($items as $item) {
-                    $line = [
-                        'item_id' => $item->id, 'delivery_id' => $delivery->id, 'order_id' => $delivery->order_id,
-                        'order_number' => $order['order_number'], 'delivery_date' => $date, 'status' => $state,
-                        'customer_name' => $delivery->name, 'phone' => $delivery->phone,
-                        'supplier_name' => $item->supplier_name, 'sku' => $item->sku, 'name' => $item->name,
-                        'qty' => $item->qty, 'unit_sale_cents' => $this->cents($item->price), 'sale_cents' => $this->cents($item->sum),
-                    ];
-                    $order['lines']->push($line);
-                }
-                $groupsByDate[$date][$group][] = $order;
-                $days[$date] ??= $this->emptyTotals();
-                $this->addOrder($totals, $order);
-                $this->addOrder($days[$date], $order);
+                $order['lines']->push($line);
             }
-            $orders = collect();
-            foreach ($groupsByDate as $groups) {
-                uksort($groups, fn ($a, $b) => strnatcasecmp($a, $b));
-                foreach ($groups as $entries) {
-                    foreach ($entries as $order) {
-                        $orders->push($order);
-                    }
+            $groupsByDate[$date][$group][] = $order;
+            $days[$date] ??= $this->emptyTotals();
+            $this->addOrder($totals, $order);
+            $this->addOrder($days[$date], $order);
+        }
+        $orders = collect();
+        foreach ($groupsByDate as $groups) {
+            uksort($groups, fn ($a, $b) => strnatcasecmp($a, $b));
+            foreach ($groups as $entries) {
+                foreach ($entries as $order) {
+                    $orders->push($order);
                 }
             }
-            $lines = $orders->flatMap(fn (array $order) => $order['lines'])->values();
-            ksort($days);
+        }
+        $lines = $orders->flatMap(fn (array $order) => $order['lines'])->values();
+        ksort($days);
 
-            return compact('from', 'to', 'orders', 'lines', 'totals', 'days');
-        });
+        return compact('from', 'to', 'orders', 'lines', 'totals', 'days');
     }
 
     public function validatePeriod(string $from, string $to): void

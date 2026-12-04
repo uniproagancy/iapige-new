@@ -28,8 +28,8 @@
         'completed' => 'success',
         'cancelled' => 'secondary',
         'noanswer' => 'danger',
-        'calllater' => 'danger',
     ];
+    $customStatusTones = ['calllater', 'selecting', 'link_sent', 'installment_submitted', 'awaiting_transfer'];
 
     /* only the states an operator still has to act on are tinted */
     $rowTint = [
@@ -38,16 +38,35 @@
     ];
 @endphp
 
-<div class="orders-board">
+<div class="orders-board" @if (\App\Services\OrderFollowup::isFollowup($status)) wire:poll.30s.visible @endif>
     <style>
         .orders-board .adm-held-tab{color:#d48bff;border:1px solid #b369db;background:transparent}
         .orders-board .adm-held-tab:hover,.orders-board .adm-held-tab.is-selected{color:#f2ddff;background:#b369db30}
         .orders-board .adm-held-badge{color:#d48bff;background:#b369db26;border:1px solid #b369db66}
         .orders-board .adm-row-held>td:first-child{border-left:3px solid #b369db}
+        .orders-board [data-order-status="calllater"] { --order-status-rgb: 255, 173, 145; }
+        .orders-board [data-order-status="selecting"] { --order-status-rgb: 101, 216, 226; }
+        .orders-board [data-order-status="link_sent"] { --order-status-rgb: 111, 182, 255; }
+        .orders-board [data-order-status="installment_submitted"] { --order-status-rgb: 215, 172, 255; }
+        .orders-board [data-order-status="awaiting_transfer"] { --order-status-rgb: 244, 218, 126; }
+        .orders-board .adm-order-status-badge {
+            color: rgb(var(--order-status-rgb));
+            background-color: rgba(var(--order-status-rgb), .14);
+        }
+        .orders-board .adm-order-status-tab {
+            color: rgb(var(--order-status-rgb));
+            border-color: rgba(var(--order-status-rgb), .65);
+            background-color: transparent;
+        }
+        .orders-board .adm-order-status-tab:is(:hover, :focus-visible, [aria-pressed="true"]) {
+            color: rgb(var(--order-status-rgb));
+            background-color: rgba(var(--order-status-rgb), .21);
+        }
     </style>
     @error('paymentBank') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
     @error('transferPayment') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
     @error('cashApproval') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
+    @error('deliveryRoute') <div class="alert alert-danger p-1" role="alert">{{ $message }}</div> @enderror
     @if (app(\App\Services\SalesChat\SalesChatSettings::class)->enabled())
         <div class="d-flex flex-wrap gap-1 mb-2">
             <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.sales-chat.index') }}">
@@ -59,14 +78,14 @@
         </div>
     @endif
     <div class="d-flex flex-wrap gap-1 mb-2">
-        {{-- the day's list: everything not yet finished --}}
         <button type="button"
                 @class(['btn btn-sm',
                     'btn-dark' => $status === '',
                     'btn-outline-dark' => $status !== ''])
-                wire:click="$set('status', '')">
+                wire:click="$set('status', '')"
+                aria-pressed="{{ $status === '' ? 'true' : 'false' }}">
             {{ __('admin.all') }}
-            <span class="badge bg-white text-dark ms-50">{{ $inHand }}</span>
+            <span class="badge bg-white text-dark ms-50">{{ $allCount }}</span>
         </button>
 
         @foreach ($statuses as $key => $label)
@@ -75,10 +94,13 @@
             {{-- cancelled has a chip of its own below --}}
             @continue ($key === 'cancelled')
             @continue ($key === 'held')
+            @php($customTone = in_array($key, $customStatusTones, true))
             <button type="button"
                     @class(['btn btn-sm',
-                        'btn-'.($tone[$key] ?? 'secondary') => $status === $key,
-                        'btn-outline-'.($tone[$key] ?? 'secondary') => $status !== $key])
+                        'adm-order-status-tab' => $customTone,
+                        'btn-'.($tone[$key] ?? 'secondary') => ! $customTone && $status === $key,
+                        'btn-outline-'.($tone[$key] ?? 'secondary') => ! $customTone && $status !== $key])
+                    data-order-status="{{ $key }}" aria-pressed="{{ $status === $key ? 'true' : 'false' }}"
                     wire:click="$set('status', '{{ $status === $key ? '' : $key }}')">
                 {{ $label }}
                 <span class="badge bg-white text-dark ms-50">{{ $counts[$key] }}</span>
@@ -136,7 +158,7 @@
                 <span class="fw-bolder">{{ __('admin.n_selected', ['count' => count($selected)]) }}</span>
 
                 <button type="button" class="btn btn-sm btn-primary" wire:click="bulkAdvance">
-                    {!! $icon('arrow', 'me-25') !!}{{ __('admin.advance') }}
+                    {!! $icon('arrow', 'me-25') !!}{{ __('order_lead.complete_selected') }}
                 </button>
 
                 <button type="button" class="btn btn-sm btn-icon btn-outline-secondary ms-auto"
@@ -198,6 +220,11 @@
                     <option value="">{{ __('admin.any_payment_state') }}</option>
                     <option value="yes">{{ __('admin.paid') }}</option>
                     <option value="no">{{ __('admin.unpaid') }}</option>
+                    <optgroup label="{{ __('installment_bank.column') }}">
+                        @foreach ($bankStates as $bankState)
+                            <option value="bank:{{ $bankState }}">{{ __('installment_bank.summary.'.$bankState) }}</option>
+                        @endforeach
+                    </optgroup>
                 </select>
             </div>
 
@@ -257,6 +284,7 @@
                         <th class="text-nowrap">{{ __('admin.payment_method') }}</th>
                         <th class="text-nowrap" style="width:1%">{{ __('admin.order_picked_up_by') }}</th>
                         <th class="text-end text-nowrap" style="width:1%">{{ __('admin.total') }}</th>
+                        <th class="text-center text-nowrap" style="width:1%">{{ __('installment_bank.column') }}</th>
                         <th class="text-center text-nowrap" style="width:1%">{{ __('admin.payment') }}</th>
                         <th class="text-center text-nowrap" style="width:1%">{{ __('admin.status') }}</th>
                         <th class="text-end" style="width:1%">{{ __('admin.actions') }}</th>
@@ -265,6 +293,7 @@
                 <tbody>
                     @forelse ($orders as $order)
                         @php($isDeliveryHeld = isset($heldIds[$order->id]))
+                        @php($isFollowup = \App\Services\OrderFollowup::isFollowup($order->status))
                         <tr wire:key="o-{{ $order->id }}"
                             @class([
                                 $isDeliveryHeld ? 'adm-row-held' : ($rowTint[$order->status] ?? ''),
@@ -292,11 +321,11 @@
                                 </span>
                             </td>
 
-                            {{-- who took it off "new" first, and when --}}
                             <td class="text-nowrap">
-                                @if ($order->pickedUp)
-                                    <span class="d-block">{{ $order->pickedUp->user?->name ?? '—' }}</span>
-                                    <small class="text-muted">{{ $order->pickedUp->created_at->format('d.m H:i') }}</small>
+                                @php($queuePickup = $isFollowup ? $order->pickedUp : $order->queuePickup())
+                                @if ($queuePickup)
+                                    <span class="d-block">{{ $queuePickup->user?->name ?? '—' }}</span>
+                                    <small class="text-muted">{{ $queuePickup->created_at->format('d.m H:i') }}</small>
                                 @else
                                     <span class="text-muted">—</span>
                                 @endif
@@ -306,6 +335,14 @@
                                 {{ money($order->total) }}
                                 @if (isset($approvalIds[$order->id]))
                                     <span class="badge rounded-pill badge-light-warning d-block mt-25">{{ __('admin.cash_approval_chip') }}</span>
+                                @endif
+                            </td>
+
+                            <td class="text-center">
+                                @if (isset($bankReplies[$order->id]))
+                                    @include('livewire.admin.orders.partials.installment-bank-reply', ['reply' => $bankReplies[$order->id]])
+                                @else
+                                    <span class="text-muted">—</span>
                                 @endif
                             </td>
 
@@ -322,9 +359,36 @@
                                     <span class="badge rounded-pill adm-held-badge">{{ __('delivery.held') }}</span>
                                     <small class="text-muted d-block mt-50">{{ $statuses[$order->status] ?? $order->status }}</small>
                                 @else
-                                    <span class="badge rounded-pill badge-light-{{ $tone[$order->status] ?? 'secondary' }}">
+                                    @php($customTone = in_array($order->status, $customStatusTones, true))
+                                    <span @class(['badge rounded-pill', 'adm-order-status-badge' => $customTone,
+                                               'badge-light-'.($tone[$order->status] ?? 'secondary') => ! $customTone])
+                                          data-order-status="{{ $order->status }}">
                                         {{ $statuses[$order->status] ?? $order->status }}
                                     </span>
+                                @endif
+                                @if ($isFollowup)
+                                    @php($opening = $order->currentFollowupOpening)
+                                    <small @class(['d-block mt-50', 'text-info' => $opening, 'text-muted' => ! $opening])>
+                                        @if ($opening)
+                                            {{ __('order_lead.followup_opened_by', ['operator' => $opening->user?->name ?? '—']) }}
+                                            @if ($opening->created_at)
+                                                <span class="text-nowrap">· {{ $opening->created_at->format('d.m H:i') }}</span>
+                                            @endif
+                                        @else
+                                            {{ __('order_lead.followup_unopened') }}
+                                        @endif
+                                    </small>
+                                @endif
+                                @if ($order->status === \App\Models\Order::NEW && $order->followupReminder)
+                                    <small class="text-warning d-block mt-50">
+                                        {!! $icon('phone', 'me-25') !!}
+                                        {{ __('order_lead.'.($order->followupReminder->from === \App\Models\Order::NOANSWER ? 'redial_noanswer' : 'redial_calllater')) }}
+                                    </small>
+                                @elseif ($order->status === \App\Models\Order::CALLLATER && ! $order->is_paid)
+                                    @php($deadline = $order->followupSchedule?->due_at)
+                                    <small class="text-muted d-block mt-50">
+                                        {{ $deadline ? __('order_lead.scheduled_for', ['time' => $deadline->timezone('Asia/Tbilisi')->format('d.m.Y H:i')]) : __('order_lead.callback_unscheduled') }}
+                                    </small>
                                 @endif
                             </td>
 
@@ -358,7 +422,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center text-muted py-4">
+                            <td colspan="10" class="text-center text-muted py-4">
                                 <span class="d-block mb-25">{!! $icon('cart') !!}</span>
                                 {{ __('admin.nothing_here') }}
                             </td>

@@ -201,35 +201,7 @@
                         <h4 class="card-title">{{ __('admin.order_step_delivery') }}</h4>
                     </div>
                     <div class="card-body">
-                        <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
-                            @foreach (['courier' => __('admin.order_delivery_courier'), 'pickup' => __('admin.order_delivery_pickup')] as $key => $label)
-                                <button type="button"
-                                        @class(['btn btn-sm', 'btn-primary' => $delivery === $key, 'btn-outline-primary' => $delivery !== $key])
-                                        wire:click="$set('delivery', '{{ $key }}')">
-                                    {{ $label }}
-                                </button>
-                            @endforeach
-
-                            <div class="form-check ms-auto mb-0">
-                                <input id="o-regional" type="checkbox" class="form-check-input" wire:model.live="isRegional">
-                                <label class="form-check-label" for="o-regional">{{ __('admin.order_regional') }}</label>
-                            </div>
-                        </div>
-
                         @if ($delivery === 'courier')
-                            <div class="row">
-                                {{-- The city is not asked for: the address says where it
-                                     goes, and the fee is the one the operator writes in
-                                     below. --}}
-                                <div class="col-12 mb-1">
-                                    <label class="form-label" for="o-address">{{ __('admin.order_address') }} *</label>
-                                    <input id="o-address" type="text"
-                                           class="form-control @error('address') is-invalid @enderror"
-                                           wire:model="address">
-                                    @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                                </div>
-                            </div>
-
                             <div class="mb-1">
                                 <label class="form-label" for="o-ship">{{ __('admin.order_shipping_override') }}</label>
                                 <div class="input-group">
@@ -294,7 +266,7 @@
 
                         @if($payment === 'transfer')
                             <label class="form-label" for="createPaymentBank">{{ __('delivery.payment_bank') }}</label>
-                            <input id="createPaymentBank" class="form-control @error('paymentBank') is-invalid @enderror" wire:model="paymentBank" maxlength="120">
+                            @include('livewire.admin.orders.partials.payment-bank-select', ['bankInputId' => 'createPaymentBank'])
                             @error('paymentBank') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             <small class="d-block text-muted mt-50 mb-1">{{ __('delivery.payment_bank_optional') }}</small>
                         @endif
@@ -338,10 +310,7 @@
 
                         <dt class="col-6 fw-normal text-muted">{{ __('admin.order_step_delivery') }}</dt>
                         <dd class="col-6 text-end">
-                            {{ $delivery === 'pickup' ? __('admin.order_delivery_pickup') : __('admin.order_delivery_courier') }}
-                            @if ($isRegional)
-                                <span class="badge rounded-pill badge-light-warning">{{ __('admin.order_regional') }}</span>
-                            @endif
+                            {{ __('admin.order_delivery_courier') }}
                         </dd>
                     </dl>
 

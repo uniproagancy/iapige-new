@@ -4,6 +4,7 @@ namespace App\Services\Payments\Drivers;
 
 use App\Models\Order;
 use App\Models\PaymentTransaction;
+use App\Services\Payments\InstallmentBankStatus;
 use App\Services\Payments\PaymentDriver;
 use App\Services\Payments\PaymentLines;
 use Illuminate\Support\Facades\Cache;
@@ -93,33 +94,34 @@ class BogInstallment implements PaymentDriver
             return false;
         }
 
-        $data = $response->json() ?? [];
-        $status = strtolower((string) ($data['installment_status'] ?? ''));
+        $data = $response->json();
+        if (! is_array($data)) {
+            return false;
+        }
+
+        $orderNumber = $transaction->order?->number;
+        if (! InstallmentBankStatus::matchesBogOrder($data, $orderNumber, $transaction->external_id)) {
+            Log::channel('payments')->error('bog returned a foreign order', [
+                'transaction' => $transaction->id,
+            ]);
+
+            return false;
+        }
 
         $transaction->update([
             'response' => array_merge((array) $transaction->response, ['last_check' => $data]),
             'checked_at' => now(),
         ]);
 
-        $echoed = (string) ($data['shop_order_id'] ?? '');
-
-        if ($echoed !== '' && $transaction->order && $echoed !== (string) $transaction->order->number) {
-            Log::channel('payments')->error('bog returned a foreign order', [
-                'transaction' => $transaction->id,
-                'expected' => $transaction->order->number,
-                'received' => $echoed,
-            ]);
-
-            return false;
+        $state = InstallmentBankStatus::fromBogResponse($data, $orderNumber, $transaction->external_id);
+        if (($status = InstallmentBankStatus::transactionStatus($state)) !== null) {
+            $transaction->newQuery()->whereKey($transaction->getKey())
+                ->whereIn('status', [PaymentTransaction::PENDING, PaymentTransaction::FAILED])
+                ->where('status', '!=', $status)
+                ->update(['status' => $status]);
         }
 
-        if (in_array($status, ['rejected', 'failed', 'cancelled'], true)) {
-            $transaction->update(['status' => PaymentTransaction::FAILED]);
-
-            return false;
-        }
-
-        return $status === 'success';
+        return $state === InstallmentBankStatus::DISBURSED;
     }
 
     public function handleCallback(array $payload): ?PaymentTransaction

@@ -31,6 +31,7 @@ return [
     'status' => [
         'new' => 'New',
         'viewed' => 'Viewed',
+        'link_sent' => 'In progress',
         'confirmed' => 'Confirmed',
         'packed' => 'Packed',
         'shipped' => 'On its way',

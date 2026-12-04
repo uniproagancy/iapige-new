@@ -4,10 +4,14 @@ namespace App\Livewire\Admin\Orders;
 
 use App\Models\Order;
 use App\Models\OrderDelivery;
+use App\Models\OrderEvent;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTransaction;
 use App\Services\Orders\CashApproval;
+use App\Services\Orders\OrderDeliveryRoute;
+use App\Services\Payments\InstallmentBankReply;
 use App\Services\Payments\PaymentCheck;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -19,13 +23,12 @@ class Index extends Component
 {
     use WithPagination;
 
-    public const FLOW = [Order::NEW, Order::VIEWED, Order::COMPLETED];
+    public const FLOW = [Order::VIEWED, Order::COMPLETED];
 
     /*
      | An order nobody has to touch again: sold and paid for. It stays in the
-     | shop's records on a chip of its own, out of the way of the day's work,
-     | as the cancelled ones are on theirs. A completed order still unpaid is
-     | not done -- somebody has the money to chase -- so it stays in the list.
+     | shop's records on a chip of its own, as the cancelled ones are on
+     | theirs. A completed order still unpaid stays out of the paid group.
      */
     public const DONE = 'done';
 
@@ -62,6 +65,9 @@ class Index extends Component
 
     public array $selected = [];
 
+    /** Bank-stage matches are shared by pagination and totals for this request. */
+    protected array $bankStageMatches = [];
+
     public function updated($property): void
     {
         if (in_array($property, ['search', 'status', 'payment', 'paid', 'from', 'to', 'sort', 'perPage'], true)) {
@@ -73,7 +79,10 @@ class Index extends Component
     protected function query()
     {
         return Order::query()
-            ->with(['items', 'pickedUp.user:id,name'])
+            ->with([
+                'items', 'latestQueueAction.user:id,name', 'pickedUp.user:id,name',
+                'currentFollowupOpening.user:id,name', 'followupReminder', 'followupSchedule',
+            ])
             ->when(trim($this->search) !== '', function ($q) {
                 /* "#IAPI-…" is how the list writes a number, so it is how one
                    gets copied back in. */
@@ -101,12 +110,6 @@ class Index extends Component
             ->when($this->status === self::DONE, fn ($q) => $this->doneOrders($q))
             ->when($this->status === self::HELD, fn ($q) => $this->heldOrders($q))
             ->when($this->status === self::APPROVAL, fn ($q) => app(CashApproval::class)->waiting($q))
-            /* Somebody searching for a number wants that order, finished or
-               not; the archive is only kept out of the open list. */
-            ->when(
-                $this->status === '' && $this->search === '',
-                fn ($q) => $this->inHand($q),
-            )
             ->when(
                 $this->status !== '' && ! in_array($this->status, [self::DONE, self::HELD, self::APPROVAL], true),
                 fn ($q) => $q->where('status', $this->status),
@@ -116,20 +119,36 @@ class Index extends Component
             ->when($this->paid === 'no', fn ($q) => $q->where('is_paid', false))
             ->when($this->from, fn ($q) => $q->whereDate('created_at', '>=', $this->from))
             ->when($this->to, fn ($q) => $q->whereDate('created_at', '<=', $this->to))
+            ->when(str_starts_with($this->paid, 'bank:'), fn ($q) => $this->bankStage($q))
             ->when($this->sort === 'old', fn ($q) => $q->oldest('id'))
             ->when($this->sort === 'total-desc', fn ($q) => $q->orderByDesc('total'))
             ->when($this->sort === 'total-asc', fn ($q) => $q->orderBy('total'))
-            ->when($this->sort === 'new', fn ($q) => $q->latest('id'));
+            ->when($this->sort === 'new', function ($q) {
+                if ($this->status === '' || $this->status === Order::NEW) {
+                    // Requeued leads belong among the newest orders, without changing their original date.
+                    $lastNew = OrderEvent::query()->selectRaw('MAX(created_at)')
+                        ->whereColumn('order_events.order_id', 'orders.id')
+                        ->where('type', 'status')
+                        ->where('to', Order::NEW);
+                    $q->orderByRaw(
+                        'CASE WHEN orders.status = ? THEN COALESCE(('.$lastNew->toSql().'), orders.created_at) ELSE orders.created_at END DESC',
+                        [Order::NEW, ...$lastNew->getBindings()],
+                    );
+                }
+
+                return $q->latest('id');
+            });
     }
 
-    /* Everything not yet finished: what is still open, and what was sold but
-       not yet paid for, plus any temporarily held delivery. */
-    protected function inHand($query)
+    protected function bankStage(Builder $query): Builder
     {
-        return $query->where(fn ($open) => $open
-            ->whereNotIn('status', self::ARCHIVED)
-            ->orWhere(fn ($unpaid) => $unpaid->where('status', Order::COMPLETED)->where('is_paid', false))
-            ->orWhere(fn ($held) => $this->heldOrders($held)));
+        $key = json_encode([$this->paid, $this->search, $this->status, $this->payment, $this->from, $this->to]);
+        if (! array_key_exists($key, $this->bankStageMatches)) {
+            $this->bankStageMatches[$key] = app(InstallmentBankReply::class)
+                ->matchingOrderIds($query, substr($this->paid, 5));
+        }
+
+        return $query->whereIntegerInRaw('orders.id', $this->bankStageMatches[$key]);
     }
 
     /* A paid, completed order on a delivery hold still needs attention.
@@ -149,13 +168,16 @@ class Index extends Component
     public function render()
     {
         $orders = $this->query()->paginate($this->perPage);
+        $methods = PaymentMethod::orderBy('sort_order')->orderBy('id')->get();
 
         return view('livewire.admin.orders.index', [
             'orders' => $orders,
             'counts' => $this->statusCounts(),
             'statuses' => $this->statuses(),
             'totals' => $this->totals(),
-            'methods' => PaymentMethod::orderBy('sort_order')->orderBy('id')->get(),
+            'methods' => $methods,
+            'bankReplies' => app(InstallmentBankReply::class)->forOrders($orders->getCollection(), $methods),
+            'bankStates' => InstallmentBankReply::SUMMARY_STATES,
             'canDelete' => Gate::allows('owner'),
             'heldIds' => OrderDelivery::query()->held()->whereIn('order_id', $orders->pluck('id'))
                 ->pluck('order_id')->flip(),
@@ -172,7 +194,7 @@ class Index extends Component
             'done' => $this->doneOrders(Order::query())->count(),
             'approvalCount' => app(CashApproval::class)->waiting(Order::query())->count(),
             'approvalIds' => app(CashApproval::class)->waiting(Order::whereKey($orders->pluck('id')))->pluck('id')->flip(),
-            'inHand' => $this->inHand(Order::query())->count(),
+            'allCount' => Order::query()->count(),
         ])->layout('layouts.admin', ['title' => __('admin.orders')]);
     }
 
@@ -282,8 +304,7 @@ class Index extends Component
             foreach ($orders as $order) {
                 $position = array_search($order->status, self::FLOW, true);
                 if ($position !== false && $position < count(self::FLOW) - 1) {
-                    $this->assertTransferCompletion($order, self::FLOW[$position + 1]);
-                    app(CashApproval::class)->guard($order, self::FLOW[$position + 1], auth()->user());
+                    $this->assertCompletion($order, self::FLOW[$position + 1]);
                 }
             }
             $changed = 0;
@@ -301,17 +322,21 @@ class Index extends Component
         $this->dispatch('toast', message: __('admin.orders_advanced', ['count' => $count]));
     }
 
-    protected function assertTransferCompletion(Order $order, string $status): void
+    protected function assertCompletion(Order $order, string $status): void
     {
-        if ($status !== Order::COMPLETED || $order->payment !== 'transfer') {
+        if ($status !== Order::COMPLETED) {
             return;
         }
-        if (trim((string) $order->payment_bank) === '') {
-            throw ValidationException::withMessages(['paymentBank' => __('delivery.transfer_bank_required_order', ['number' => $order->number])]);
+        if ($order->payment === 'transfer') {
+            if (trim((string) $order->payment_bank) === '') {
+                throw ValidationException::withMessages(['paymentBank' => __('delivery.transfer_bank_required_order', ['number' => $order->number])]);
+            }
+            if (! $order->is_paid) {
+                throw ValidationException::withMessages(['transferPayment' => __('delivery.transfer_payment_required_order', ['number' => $order->number])]);
+            }
         }
-        if (! $order->is_paid) {
-            throw ValidationException::withMessages(['transferPayment' => __('delivery.transfer_payment_required_order', ['number' => $order->number])]);
-        }
+        app(CashApproval::class)->guard($order, $status, auth()->user());
+        OrderDeliveryRoute::requireForCompletion($order, includeNumber: true);
     }
 
     protected function setStatus(Order $order, string $status, bool $silent = false): bool
@@ -322,8 +347,7 @@ class Index extends Component
             if ($current->status === $status) {
                 return false;
             }
-            $this->assertTransferCompletion($current, $status);
-            app(CashApproval::class)->guard($current, $status, auth()->user());
+            $this->assertCompletion($current, $status);
             $from = $current->status;
             $current->update(['status' => $status]);
 
