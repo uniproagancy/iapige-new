@@ -15,9 +15,15 @@
                 @endif
                 <span class="hero__veil"></span>
                 <div class="hero__copy">
-                    <span class="hero__dates">{{ $s['dates'] }}</span>
-                    <h2 class="hero__title">{{ $s['title'] }}</h2>
-                    <span class="hero__sub">{{ $s['sub'] }}</span>
+                    @if (filled($s['dates'] ?? null))
+                        <span class="hero__dates">{{ $s['dates'] }}</span>
+                    @endif
+                    @if (filled($s['title'] ?? null))
+                        <h2 class="hero__title">{{ $s['title'] }}</h2>
+                    @endif
+                    @if (filled($s['sub'] ?? null))
+                        <span class="hero__sub">{{ $s['sub'] }}</span>
+                    @endif
                     @if (filled($s['cta'] ?? null))
                         <div class="hero__cta">
                             <a class="hero__btn" href="{{ ($s['url'] ?? null) ?: route('catalog') }}">{{ $s['cta'] }}</a>

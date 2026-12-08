@@ -93,10 +93,19 @@ class Index extends Component
             'sort_order' => ['integer', 'min:0'],
             'starts_at' => ['nullable', 'date'],
             'ends_at' => ['nullable', 'date', 'after:starts_at'],
-            "translations.{$default}.title" => ['required', 'string', 'max:255'],
+            "translations.{$default}.title" => ['nullable', 'string', 'max:255'],
         ], [
             'ends_at.after' => __('admin.slide_dates_backwards'),
         ]);
+
+        /* With neither, the slide is skipped on the home page and would
+           sit in the list looking live while showing nothing. */
+        if (! $this->image && ! $this->currentImage
+            && collect($this->translations)->every(fn ($fields) => blank($fields['title'] ?? null))) {
+            $this->addError("translations.{$default}.title", __('admin.slide_needs_image_or_title'));
+
+            return;
+        }
 
         DB::transaction(function () {
             $slide = $this->editingId ? Slide::findOrFail($this->editingId) : new Slide;
@@ -121,17 +130,19 @@ class Index extends Component
             $rows = [];
 
             foreach ($this->translations as $locale => $fields) {
+                $row = collect(['dates', 'title', 'sub', 'cta'])
+                    ->mapWithKeys(fn ($key) => [$key => filled($fields[$key] ?? null) ? $fields[$key] : null])
+                    ->all();
 
-                if (blank($fields['title'] ?? null)) {
+                /* saveTranslations() skips an all-empty row, so a language
+                   cleared in the form would otherwise keep its old text. */
+                if (! array_filter($row)) {
+                    $slide->translations()->where('locale', $locale)->delete();
+
                     continue;
                 }
 
-                $rows[$locale] = [
-                    'dates' => $fields['dates'] ?: null,
-                    'title' => $fields['title'],
-                    'sub' => $fields['sub'] ?: null,
-                    'cta' => $fields['cta'] ?: null,
-                ];
+                $rows[$locale] = $row;
             }
 
             $slide->saveTranslations($rows);

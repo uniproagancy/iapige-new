@@ -91,6 +91,7 @@ return [
     'slide_dates_backwards' => 'The end date is before the start.',
     'slide_title' => 'Title',
     'slide_title_hint' => 'two lines — it breaks where you break it',
+    'slide_needs_image_or_title' => 'Add an image or a title — without either the slide does not show on the site.',
     'slide_sub' => 'Subtitle',
     'slide_cta' => 'Button label',
     'slide_showing' => 'Showing',
