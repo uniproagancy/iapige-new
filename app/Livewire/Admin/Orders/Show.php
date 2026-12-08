@@ -95,7 +95,8 @@ class Show extends Component
             'fulfillment' => $deliveryInstalled
                 ? OrderDelivery::where('order_id', $this->order->id)->first()
                 : null,
-            'canSendToDelivery' => $deliveryInstalled && $deliveryManager->eligible($this->order),
+            'canSendToDelivery' => $deliveryInstalled && $deliveryManager->eligible($this->order)
+                && ! $deliveryManager->hasRecordedHandover($this->order),
             'locked' => $this->lockedBy(),
             'lines' => $this->lines(),
             'subtotal' => $this->subtotal(),
@@ -130,7 +131,11 @@ class Show extends Component
             return;
         }
 
-        $manager->sync($order);
+        if (! $manager->sync($order, allowHistorical: true)) {
+            $this->dispatch('toast', type: 'error', message: __('delivery.order_ineligible'));
+
+            return;
+        }
         $this->redirect(route('admin.deliveries', ['q' => $order->number]), navigate: false);
     }
 
@@ -217,6 +222,12 @@ class Show extends Component
             ]);
             if (OrderFollowup::isFollowup($order->status)) {
                 app(OrderFollowup::class)->arm($order, auth()->id(), $dueAt);
+            }
+            if ($this->status === self::COMPLETED) {
+                $deliveries = app(OrderDeliveryManager::class);
+                if ($deliveries->eligible($order)) {
+                    $deliveries->sync($order, operatorApproved: true);
+                }
             }
             $this->order = $order;
 

@@ -7,6 +7,7 @@ use App\Models\OrderDelivery;
 use App\Models\OrderEvent;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTransaction;
+use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Orders\CashApproval;
 use App\Services\Orders\OrderDeliveryRoute;
 use App\Services\Payments\InstallmentBankReply;
@@ -357,6 +358,12 @@ class Index extends Component
                 'from' => $from,
                 'to' => $status,
             ]);
+            if ($status === Order::COMPLETED) {
+                $deliveries = app(OrderDeliveryManager::class);
+                if ($deliveries->eligible($current)) {
+                    $deliveries->sync($current, operatorApproved: true);
+                }
+            }
 
             return true;
         });

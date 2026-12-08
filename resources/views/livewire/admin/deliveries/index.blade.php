@@ -256,7 +256,7 @@
                     $delivery = $entry['delivery'];
                     $isHeld = $delivery->isHeld();
                     $isPostal = (bool) $delivery->order?->is_regional;
-                    $showCourierFee = !$isStaff && $delivery->payment !== 'cash' && $delivery->is_paid && $delivery->canDeliver();
+                    $showCourierFee = !$isStaff && $delivery->payment !== 'cash' && $delivery->canDeliver();
                     $courierFee = (float) $delivery->shipping;
                     $isManuallySuspended = $isStaff && $delivery->isManuallySuspended();
                     $isPickedUp = $delivery->status === 'active' && $delivery->isPickedUp();

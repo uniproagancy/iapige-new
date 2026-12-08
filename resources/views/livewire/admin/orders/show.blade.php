@@ -174,9 +174,11 @@
                 <a class="btn btn-sm btn-outline-success" href="{{ route('admin.deliveries', ['q' => $order->number]) }}" wire:navigate>
                     {{ __('delivery.open_delivery') }}
                 </a>
-            @elseif ($canSendToDelivery)
-                <button type="button" class="btn btn-sm btn-outline-success" wire:click="sendToDelivery" wire:loading.attr="disabled">
-                    {{ __('delivery.send_to_delivery') }}
+            @endif
+            @if ($canSendToDelivery && (! $fulfillment || ($fulfillment->isHeld() && ! $fulfillment->isManuallySuspended())))
+                <button type="button" class="btn btn-sm btn-outline-success" wire:click="sendToDelivery"
+                        wire:confirm="{{ __('delivery.send_to_delivery_confirm') }}" wire:loading.attr="disabled">
+                    {{ __($fulfillment ? 'delivery.activate_delivery' : 'delivery.send_to_delivery') }}
                 </button>
             @endif
 

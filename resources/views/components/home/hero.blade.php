@@ -18,9 +18,11 @@
                     <span class="hero__dates">{{ $s['dates'] }}</span>
                     <h2 class="hero__title">{{ $s['title'] }}</h2>
                     <span class="hero__sub">{{ $s['sub'] }}</span>
-                    <div class="hero__cta">
-                        <a class="hero__btn" href="{{ ($s['url'] ?? null) ?: route('catalog') }}">{{ $s['cta'] }}</a>
-                    </div>
+                    @if (filled($s['cta'] ?? null))
+                        <div class="hero__cta">
+                            <a class="hero__btn" href="{{ ($s['url'] ?? null) ?: route('catalog') }}">{{ $s['cta'] }}</a>
+                        </div>
+                    @endif
                 </div>
             </div>
         @endforeach

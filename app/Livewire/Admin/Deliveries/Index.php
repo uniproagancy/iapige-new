@@ -107,6 +107,8 @@ class Index extends Component
         $user = $this->actor();
         if ($this->regional && ($this->courierPreview || $user->isCourier())) {
             $this->setRouteFilter('postal');
+        } elseif ($this->regional && $this->status === 'all' && trim($this->search) === '') {
+            $this->status = 'active';
         }
         if (! $this->validDate($this->date)) {
             $this->date = $this->manager()->nextDate();
@@ -181,8 +183,12 @@ class Index extends Component
 
     public function toggleRegional(): void
     {
-        $this->actor();
+        $user = $this->actor();
         $this->regional = ! $this->regional;
+        if ($this->regional && $user->isStaff() && ! $this->courierPreview
+            && $this->status === 'all' && $this->pickupFilter !== 'picked_up') {
+            $this->status = 'active';
+        }
         $this->reset('historyLimit');
     }
 
@@ -195,6 +201,9 @@ class Index extends Component
         $this->pickupFilter = $filter;
         if ($filter === 'waiting' && ! in_array($this->status, ['all', 'active'], true)) {
             $this->status = 'active';
+        } elseif ($filter === 'picked_up' && $this->status === 'active') {
+            // The explicit pickup-history view includes orders already handed over.
+            $this->status = 'all';
         }
         $this->reset('historyLimit');
     }
@@ -207,6 +216,9 @@ class Index extends Component
 
         $this->routeFilter = $filter;
         $this->regional = false;
+        if ($filter !== '' && $this->status === 'all' && $this->pickupFilter !== 'picked_up') {
+            $this->status = 'active';
+        }
         $this->reset('historyLimit');
     }
 
@@ -280,8 +292,13 @@ class Index extends Component
                 $q->where(function ($search) use ($term, $digits) {
                     $search->where('name', 'like', '%'.$term.'%')
                         ->orWhere('phone', 'like', '%'.$term.'%')
-                        ->orWhereHas('order', fn ($order) => $order->where('number', 'like', '%'.$term.'%'));
-                    if ($digits !== '') {
+                        ->orWhereHas('order', fn ($order) => $order->where('number', 'like', '%'.$term.'%'))
+                        ->orWhereHas('items', fn (Builder $items) => $items->where(fn (Builder $item) => $item
+                            ->where('name', 'like', '%'.$term.'%')
+                            ->orWhere('sku', 'like', '%'.$term.'%')
+                            ->orWhere('supplier_sku', 'like', '%'.$term.'%')
+                            ->orWhere('supplier_name', 'like', '%'.$term.'%')));
+                    if ($digits !== '' && preg_match('/^[0-9+().\s-]+$/u', $term) === 1) {
                         $search->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '+', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$digits.'%']);
                     }
                 });
@@ -557,14 +574,11 @@ class Index extends Component
         }
         if ($this->modal === 'picked-up') {
             $this->manager()->markPickedUp($this->activeId, $user);
-            $this->status = 'all';
         } elseif (in_array($this->modal, ['cash-delivered', 'cash-received'], true)) {
             abort_unless($this->expectedCashAmount !== null, 422);
             $this->manager()->markCashDelivered($this->activeId, $user, $this->expectedCashAmount);
-            $this->status = 'all';
         } elseif ($this->modal === 'delivered') {
             $this->manager()->markDelivered($this->activeId, $user);
-            $this->status = 'all';
         } else {
             $this->staff();
             if ($this->modal === 'suspend') {

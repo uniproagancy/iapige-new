@@ -23,6 +23,9 @@ class OrderDeliveryManager
 {
     public const WEEKDAYS_SETTING = 'delivery.weekdays';
 
+    // Orders already completed before the delivery board launched are historical.
+    private const DELIVERY_START_DATE = '2026-11-11';
+
     public function isInstalled(): bool
     {
         return Schema::hasTable('order_deliveries') && Schema::hasTable('order_delivery_items');
@@ -30,8 +33,8 @@ class OrderDeliveryManager
 
     public function eligible(Order $order): bool
     {
+        // Staff completion authorizes dispatch; payment remains a separate financial fact.
         return ! $order->trashed() && $order->status === Order::COMPLETED
-            && ($order->is_paid || $this->cashOnDelivery($order))
             && $order->delivery === 'courier' && $order->items()->exists();
     }
 
@@ -90,7 +93,7 @@ class OrderDeliveryManager
         return $date->toDateString();
     }
 
-    public function sync(Order|int $source): ?OrderDelivery
+    public function sync(Order|int $source, bool $allowHistorical = false, bool $operatorApproved = false): ?OrderDelivery
     {
         if (! $this->isInstalled()) {
             return null;
@@ -98,7 +101,7 @@ class OrderDeliveryManager
 
         $id = $source instanceof Order ? $source->id : $source;
 
-        return DB::transaction(function () use ($id) {
+        return DB::transaction(function () use ($id, $allowHistorical, $operatorApproved) {
             $order = Order::withTrashed()->whereKey($id)->lockForUpdate()->first();
 
             if (! $order) {
@@ -108,8 +111,14 @@ class OrderDeliveryManager
             $delivery = OrderDelivery::where('order_id', $order->id)->lockForUpdate()->first();
             $eligible = $this->eligible($order);
 
-            if (! $delivery && ! $eligible) {
-                return null;
+            // Bank callbacks, scheduled checks and ordinary saves may update existing
+            // records, but only a deliberate staff action may create a delivery.
+            $explicitApproval = $operatorApproved || $allowHistorical;
+            if (! $delivery) {
+                if (! $explicitApproval || ! $eligible || $this->hasRecordedHandover($order)
+                    || (! $allowHistorical && ! $this->mayCreateFromStaffAction($order))) {
+                    return null;
+                }
             }
 
             $created = ! $delivery;
@@ -122,6 +131,11 @@ class OrderDeliveryManager
             ]);
             $wasEligible = (bool) $delivery->is_eligible;
             $wasStatus = $delivery->status;
+            // A bank response must not silently release an order that was held.
+            if (! $created && ! $explicitApproval && ! $wasEligible
+                && $wasStatus === OrderDelivery::ACTIVE) {
+                $eligible = false;
+            }
             $delivery->is_eligible = $eligible;
             $actor = auth()->user();
             $actor = $actor instanceof User && $actor->isStaff() ? $actor : null;
@@ -163,6 +177,33 @@ class OrderDeliveryManager
 
             return $this->fresh($delivery);
         }, 3);
+    }
+
+    public function hasRecordedHandover(Order $order): bool
+    {
+        return $order->events()->where('type', 'delivery_delivered')->exists();
+    }
+
+    private function mayCreateFromStaffAction(Order $order): bool
+    {
+        // A missing delivery with a creation history requires the separate explicit recovery action.
+        if ($order->events()->where('type', 'delivery_created')->exists()) {
+            return false;
+        }
+
+        $start = CarbonImmutable::parse(self::DELIVERY_START_DATE, 'Asia/Tbilisi')->startOfDay();
+        if ($order->created_at !== null && $order->created_at->greaterThanOrEqualTo($start)) {
+            return true;
+        }
+        if ($order->paid_at !== null && $order->paid_at->lessThan($start)) {
+            return false;
+        }
+
+        $firstCompletion = $order->events()
+            ->where('type', 'status')->where('to', Order::COMPLETED)
+            ->oldest('id')->first(['created_at']);
+
+        return $firstCompletion?->created_at?->greaterThanOrEqualTo($start) ?? false;
     }
 
     public function updateDelivery(int $id, array $attributes, array $itemOverrides, User $actor): OrderDelivery
