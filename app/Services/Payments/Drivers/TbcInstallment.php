@@ -7,6 +7,8 @@ use App\Models\PaymentTransaction;
 use App\Services\Payments\InstallmentBankStatus;
 use App\Services\Payments\PaymentDriver;
 use App\Services\Payments\PaymentLines;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -28,10 +30,11 @@ class TbcInstallment implements PaymentDriver
             'products' => $products,
         ];
 
-        $response = Http::withToken($this->token())
+        $response = $this->authorized(fn (PendingRequest $http) => $http
             ->acceptJson()
             ->timeout(30)
-            ->post($this->url('/v1/online-installments/applications'), $payload);
+            ->post($this->url('/v1/online-installments/applications'), $payload)
+        );
 
         $data = $response->json() ?? [];
 
@@ -106,15 +109,15 @@ class TbcInstallment implements PaymentDriver
             return null;
         }
 
-        $response = Http::withToken($this->token())
+        $response = $this->authorized(fn (PendingRequest $http) => $http
             ->acceptJson()
             ->timeout(20)
-
             ->withBody(
                 json_encode(['merchantKey' => (string) config('tbc.installment.merchant_key')]),
                 'application/json',
             )
-            ->get($this->url("/v1/online-installments/applications/{$transaction->external_id}/status"));
+            ->get($this->url("/v1/online-installments/applications/{$transaction->external_id}/status"))
+        );
 
         if (! $response->successful()) {
             Log::channel('payments')->warning('tbc status unavailable', [
@@ -154,14 +157,15 @@ class TbcInstallment implements PaymentDriver
             return false;
         }
 
-        $response = Http::withToken($this->token())
+        $response = $this->authorized(fn (PendingRequest $http) => $http
             ->acceptJson()
             ->asForm()
             ->timeout(20)
             ->post(
                 $this->url("/v1/online-installments/applications/{$transaction->external_id}/cancel"),
                 ['merchantKey' => (string) config('tbc.installment.merchant_key')],
-            );
+            )
+        );
 
         if ($response->successful()) {
             $transaction->newQuery()->whereKey($transaction->getKey())
@@ -170,6 +174,20 @@ class TbcInstallment implements PaymentDriver
         }
 
         return $response->successful();
+    }
+
+    /* A 401 means the cached token was refused before anything was
+       created, so one retry with a fresh token is safe. */
+    protected function authorized(callable $send): Response
+    {
+        $response = $send(Http::withToken($this->token()));
+
+        if ($response->status() === 401) {
+            Cache::forget('tbc:installment:token');
+            $response = $send(Http::withToken($this->token()));
+        }
+
+        return $response;
     }
 
     protected function token(): string
@@ -200,7 +218,10 @@ class TbcInstallment implements PaymentDriver
         }
 
         $token = (string) $response->json('access_token');
-        $ttl = max(30, (int) $response->json('expires_in', 3600) - 60);
+        /* TBC hands out tokens valid for 30 days but can revoke them sooner;
+           a month-long cache kept a dead token answering 401 to every
+           application. An hour bounds how long a revoked one can linger. */
+        $ttl = min(3600, max(30, (int) $response->json('expires_in', 3600) - 60));
 
         Cache::put('tbc:installment:token', $token, now()->addSeconds($ttl));
 
