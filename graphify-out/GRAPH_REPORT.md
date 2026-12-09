@@ -1,17 +1,17 @@
 # Graph Report - iapige-new  (2026-12-09)
 
 ## Corpus Check
-- 915 files · ~504,739 words
+- 915 files · ~504,833 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 59 file(s) not represented in the graph (top: .css 25, (none) 17, .ttf 4)
 
 ## Summary
-- 8506 nodes · 21613 edges · 614 communities (217 shown, 397 thin omitted)
+- 8506 nodes · 21614 edges · 614 communities (217 shown, 397 thin omitted)
 - Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1845 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d7dec7bd`
+- Built from commit: `3cf88fc6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -478,8 +478,8 @@ Cohesion: 0.25
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), JsonImportSource
 
 ### Community 7 - "AltaDriver"
-Cohesion: 0.04
-Nodes (18): AltaImport, AltaPreview, AltaStock, AltaUrls, {closure#4}(), AltaB2bClient, AltaDriver, {closure#1}() (+10 more)
+Cohesion: 0.03
+Nodes (19): AltaItem, AltaPreview, AltaStock, AltaUrls, {closure#4}(), AltaB2bClient, AltaDriver, {closure#1}() (+11 more)
 
 ### Community 8 - "OrderDelivery"
 Cohesion: 0.13
@@ -503,7 +503,7 @@ Nodes (59): Blocked, createAltaReader(), getJson(), show(), tab(), waitLoaded(),
 
 ### Community 14 - "Illuminate\Console\Command"
 Cohesion: 0.04
-Nodes (15): CheckEliteAccess, ForgetSupplierCategories, {closure#4}(), ImportStockFile, ProductWeights, PruneProductImages, RefreshStock, {closure#1}() (+7 more)
+Nodes (16): CheckEliteAccess, ForgetSupplierCategories, {closure#4}(), ImportStockFile, ProductWeights, PruneProductImages, RefreshStock, RestartImport (+8 more)
 
 ### Community 15 - "SalesChatConversation"
 Cohesion: 0.16
@@ -718,8 +718,8 @@ Cohesion: 0.07
 Nodes (9): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
 
 ### Community 82 - "AltaClient"
-Cohesion: 0.14
-Nodes (3): AltaDetails, AltaClient, AltaClientTest
+Cohesion: 0.11
+Nodes (4): AltaDetails, AltaImport, AltaClient, AltaClientTest
 
 ### Community 85 - "ImportProductJob"
 Cohesion: 0.23
@@ -759,7 +759,7 @@ Nodes (4): DeliveryCity, DeliveryCalculator, {closure#1}(), OrderLines
 
 ### Community 96 - "Illuminate\Support\Facades\Http"
 Cohesion: 0.04
-Nodes (10): BlockedByElite, {closure#4}(), BlockedByZoommer, SourceUnavailable, PaymentLines, {closure#5}(), {closure#6}(), {closure#7}() (+2 more)
+Nodes (7): BlockedByElite, {closure#4}(), BlockedByZoommer, SourceUnavailable, PaymentLines, Figure, Redact
 
 ### Community 101 - "PaymentManager"
 Cohesion: 0.24
@@ -1022,8 +1022,8 @@ Cohesion: 0.29
 Nodes (8): importDocument(), MAX_IMPORT_BYTES, MAX_IMPORT_PRODUCTS, planImportParts(), serializeImportPart(), completeAssets(), assets, row
 
 ### Community 196 - "ProductOffer"
-Cohesion: 0.09
-Nodes (10): AltaItem, {closure#1}(), {closure#3}(), ProductOffer, AlneoDriver, {closure#1}(), {closure#2}(), {closure#3}() (+2 more)
+Cohesion: 0.10
+Nodes (10): {closure#1}(), RepairSupplierKeys, {closure#1}(), {closure#3}(), ProductOffer, AlneoDriver, {closure#1}(), {closure#2}() (+2 more)
 
 ### Community 197 - "OperatorSalesReport.php"
 Cohesion: 0.08
@@ -1042,7 +1042,7 @@ Cohesion: 0.20
 Nodes (9): newManualRequest, prepareForSuite, preparePostForSuite, prepareToday, publishNow, refreshConnection, regenerateToday, resetArtwork (+1 more)
 
 ### Community 204 - "AltaImageCacheTest"
-Cohesion: 0.13
+Cohesion: 0.15
 Nodes (4): AltaImageCache, ImageDownloader, AltaImageCacheTest, storeFixture()
 
 ### Community 207 - "bootstrap/app.php"
@@ -1325,7 +1325,7 @@ Nodes (3): 8 დეკემბრის დაზუსტებული წ�
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Supplier` connect `Supplier` to `Json`, `OrderPanel.php`, `SupplierStock`, `Illuminate\Database\Eloquent\Builder`, `AltaDriver`, `ImportAll.php`, `AltaJsonAssetsTest`, `AllmarketDriver`, `.money`, `WarrantySupplierEditor`, `Illuminate\Console\Command`, `WarrantyCustomServiceRoutes`, `Illuminate\Database\Eloquent\Model`, `OrderDelivery`, `ZoommerDriver`, `WarrantyCertificate`, `Illuminate\Database\Migrations\Migration`, `Illuminate\Database\Seeder`, `JsonUploadTest.php`, `OrderPanel.php`, `AltaStockFeedTest`, `Product`, `.config`, `GldgJson`, `WarrantySupplierProfiles`, `AltaDriverTest`, `Illuminate\Database\Eloquent\Relations\HasMany`, `PriceListLoader`, `AltaBrowserControllerTest`, `Illuminate\Support\Collection`, `TaxonomyResolver.php`, `Suppliers/Index.php`, `EliteDriver`, `ProductOffer`, `ProductMedia.php`, `.response`, `AltaImageCacheTest`, `CitrusClient`, `Products/Index.php`, `JsonUploadTest`, `AppServiceProvider.php`, `AltaJson`, `Illuminate\Support\Facades\Http`, `.amount`, `Mapping/Index.php`, `Category`, `Links`, `ThermocenterClient`, `AltaJsonAssets`?**
+- **Why does `Supplier` connect `Supplier` to `Json`, `OrderPanel.php`, `SupplierStock`, `Illuminate\Database\Eloquent\Builder`, `AltaDriver`, `ImportAll.php`, `AltaJsonAssetsTest`, `AllmarketDriver`, `.money`, `WarrantySupplierEditor`, `Illuminate\Console\Command`, `WarrantyCustomServiceRoutes`, `Illuminate\Database\Eloquent\Model`, `OrderDelivery`, `ZoommerDriver`, `WarrantyCertificate`, `Illuminate\Database\Migrations\Migration`, `Illuminate\Database\Seeder`, `JsonUploadTest.php`, `OrderPanel.php`, `AltaStockFeedTest`, `Product`, `.config`, `GldgJson`, `WarrantySupplierProfiles`, `AltaDriverTest`, `Illuminate\Database\Eloquent\Relations\HasMany`, `PriceListLoader`, `AltaBrowserControllerTest`, `Illuminate\Support\Collection`, `TaxonomyResolver.php`, `Suppliers/Index.php`, `EliteDriver`, `ProductOffer`, `ProductMedia.php`, `.response`, `AltaImageCacheTest`, `CitrusClient`, `Products/Index.php`, `JsonUploadTest`, `AltaClient`, `AppServiceProvider.php`, `AltaJson`, `Illuminate\Support\Facades\Http`, `.amount`, `Mapping/Index.php`, `Category`, `Links`, `ThermocenterClient`, `AltaJsonAssets`?**
   _High betweenness centrality (0.082) - this node is a cross-community bridge._
 - **What connects `admin.sales-chat.queue`, `admin.sales-chat.lead`, `admin.sales-chat.knowledge-example` to the rest of the system?**
   _304 weakly-connected nodes found - possible documentation gaps or missing edges._

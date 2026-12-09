@@ -27,6 +27,13 @@ class TaxonomyResolver
 
     protected const EMPTY_VALUES = ['-', '–', '—', 'N/A', 'n/a', 'null', 'None'];
 
+    /* Some suppliers put a whole feature list ("Adjustable thermostat, Auto
+       shut-off, ...") where one value belongs. That is no filter option anyone
+       would tick, and past 255 characters it does not fit the label column and
+       took the whole product down with it. The text still shows as the
+       product's own spec line; it just does not become a filter value. */
+    protected const MAX_FILTER_VALUE = 120;
+
     public function category(Supplier $supplier, ?string $name): ?Category
     {
 
@@ -127,7 +134,7 @@ class TaxonomyResolver
             ?? collect($rows)->first()['value']
             ?? ''));
 
-        if ($raw === '' || in_array($raw, self::EMPTY_VALUES, true)) {
+        if ($raw === '' || in_array($raw, self::EMPTY_VALUES, true) || mb_strlen($raw) > self::MAX_FILTER_VALUE) {
             return null;
         }
 

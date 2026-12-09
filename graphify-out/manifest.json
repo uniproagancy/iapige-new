@@ -1686,9 +1686,9 @@
     "semantic_hash": ""
   },
   "app/Services/Import/ProductImporter.php": {
-    "mtime": 1795507885.6811411,
-    "seen": 1795705281.9015992,
-    "ast_hash": "f3d7678a3d69836795ed79cfe59677f3",
+    "mtime": 1796827904.0802605,
+    "seen": 1796827959.242237,
+    "ast_hash": "645c7d4cda8f20187deca365052cdfe0",
     "semantic_hash": ""
   },
   "app/Services/Import/ProductPayload.php": {
@@ -1734,9 +1734,9 @@
     "semantic_hash": ""
   },
   "app/Services/Import/TaxonomyResolver.php": {
-    "mtime": 1794836132.3871493,
-    "seen": 1795705281.9016075,
-    "ast_hash": "b434489eea001a1f48467fcebffe18f6",
+    "mtime": 1796827904.0802605,
+    "seen": 1796827959.2422485,
+    "ast_hash": "ad0fd4bfc74101d87cbf617942ec1a9f",
     "semantic_hash": ""
   },
   "app/Services/Import/VariantKey.php": {

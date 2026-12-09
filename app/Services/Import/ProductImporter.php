@@ -526,7 +526,10 @@ class ProductImporter
                     $translations[] = [
                         'product_spec_id' => $specId,
                         'locale' => $locale,
-                        'value' => $line['value'],
+
+                        /* The column holds 255; a supplier's feature list can
+                           run past it and must not fail the whole product. */
+                        'value' => $this->fit($line['value'], 255),
                     ];
                 }
             }
