@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             MideaSupplierSeeder::class,
             ThermocenterSupplierSeeder::class,
             TanTanSupplierSeeder::class,
+            GldgSupplierSeeder::class,
         ]);
     }
 }

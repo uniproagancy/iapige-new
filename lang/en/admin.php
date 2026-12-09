@@ -651,6 +651,8 @@ return [
     'json_not_json' => 'That is not JSON.',
     'json_no_product' => 'No product block in the answer.',
     'json_no_barcode' => 'No barCode -- the site id was used as the code instead (:id).',
+    'json_gldg_no_sku' => 'No sku -- the GLDG id was used as the code instead (g:id).',
+    'json_gldg_unknown_stock' => 'Unknown stock level ":level" -- counted as 0.',
     'json_no_name' => 'There is no name.',
     'json_no_price' => 'There is no price, or it is zero.',
     'json_warranty_months' => ':count months',

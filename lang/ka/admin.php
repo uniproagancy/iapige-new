@@ -651,6 +651,8 @@ return [
     'json_not_json' => 'ეს JSON არ არის.',
     'json_no_product' => 'პასუხში product ბლოკი ვერ ვიპოვე.',
     'json_no_barcode' => 'barCode არ არის — კოდად საიტის id გამოვიყენე (:id).',
+    'json_gldg_no_sku' => 'sku არ არის — კოდად GLDG-ის id გამოვიყენე (g:id).',
+    'json_gldg_unknown_stock' => 'მარაგის უცნობი მნიშვნელობა „:level“ — ჩავთვალე 0-ად.',
     'json_no_name' => 'სახელი არ არის.',
     'json_no_price' => 'ფასი არ არის ან ნულია.',
     'json_warranty_months' => ':count თვე',

@@ -7,7 +7,9 @@ use App\Models\Supplier;
 use App\Services\Import\Drivers\Alta\AltaJson;
 use App\Services\Import\Drivers\Alta\AltaJsonAssets;
 use App\Services\Import\Drivers\Alta\AltaPaste;
+use App\Services\Import\Drivers\Gldg\GldgJson;
 use App\Services\Import\ImageDownloader;
+use App\Services\Import\JsonAnswerReader;
 use App\Services\Import\JsonImportSource;
 use App\Services\Import\JsonImportSourceException;
 use App\Services\Import\ProductImporter;
@@ -206,7 +208,7 @@ class Json extends Component
 
         [$source, $answers] = $this->source();
 
-        $reader = new AltaJson($this->supplier());
+        $reader = $this->reader($this->supplier());
         $assets = app(AltaJsonAssets::class);
 
         foreach ($answers as $i => $one) {
@@ -265,7 +267,7 @@ class Json extends Component
         }
 
         $supplier = $this->supplier();
-        $reader = new AltaJson($supplier);
+        $reader = $this->reader($supplier);
         $assets = app(AltaJsonAssets::class);
         $this->problems = [];
         $this->result = [];
@@ -302,7 +304,7 @@ class Json extends Component
         }
 
         $batch = $this->sourceBatch($this->previewCursor, 10);
-        $reader = new AltaJson($this->supplier());
+        $reader = $this->reader($this->supplier());
         $assets = app(AltaJsonAssets::class);
 
         foreach ($batch['rows'] as $row) {
@@ -358,7 +360,7 @@ class Json extends Component
 
         $batch = $this->sourceBatch($this->saveCursor, 3);
         $supplier = $this->supplier();
-        $reader = new AltaJson($supplier);
+        $reader = $this->reader($supplier);
         $assets = app(AltaJsonAssets::class);
 
         foreach ($batch['rows'] as $row) {
@@ -455,7 +457,7 @@ class Json extends Component
         $this->problems = array_slice($this->problems, -20);
     }
 
-    protected function saveOne(ProductImporter $importer, Supplier $supplier, AltaJson $reader, AltaJsonAssets $assets, string $one, bool $alone, int $number): void
+    protected function saveOne(ProductImporter $importer, Supplier $supplier, JsonAnswerReader $reader, AltaJsonAssets $assets, string $one, bool $alone, int $number): void
     {
         $read = $this->readAnswer($reader, $assets, $one);
 
@@ -529,7 +531,7 @@ class Json extends Component
         $this->savedCount++;
     }
 
-    protected function readAnswer(AltaJson $reader, AltaJsonAssets $assets, string $one): array
+    protected function readAnswer(JsonAnswerReader $reader, AltaJsonAssets $assets, string $one): array
     {
         $read = $reader->read($one);
         $read['assets'] = null;
@@ -641,6 +643,16 @@ class Json extends Component
             images: $payload->images,
             weight: $payload->weight,
         );
+    }
+
+    /* Each supplier's answers come in its own shape; Alta's is the default
+       because this page was built for it and every other supplier uses it. */
+    protected function reader(Supplier $supplier): JsonAnswerReader
+    {
+        return match ($supplier->config['json_format'] ?? null) {
+            'gldg' => new GldgJson($supplier),
+            default => new AltaJson($supplier),
+        };
     }
 
     protected function supplier(): Supplier

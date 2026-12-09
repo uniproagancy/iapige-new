@@ -600,9 +600,9 @@
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Import/Json.php": {
-    "mtime": 1793635391.3321564,
-    "seen": 1795705281.9014103,
-    "ast_hash": "d65138a20712e7fdb8cc5a3ad9b22086",
+    "mtime": 1796826351.7171686,
+    "seen": 1796826474.341908,
+    "ast_hash": "aeece3c7912dcf1a99edf0ac635c64fe",
     "semantic_hash": ""
   },
   "app/Livewire/Admin/Import/Links.php": {
@@ -1434,9 +1434,9 @@
     "semantic_hash": ""
   },
   "app/Services/Import/Drivers/Alta/AltaJson.php": {
-    "mtime": 1793635364.5383594,
-    "seen": 1795705281.9015567,
-    "ast_hash": "95f0019658b3211b0ef839aeda90f533",
+    "mtime": 1796826351.6470344,
+    "seen": 1796826474.3423665,
+    "ast_hash": "7296c6f861fc3c4871ff833b87e93d77",
     "semantic_hash": ""
   },
   "app/Services/Import/Drivers/Alta/AltaJsonAssets.php": {
@@ -3042,9 +3042,9 @@
     "semantic_hash": ""
   },
   "database/seeders/DatabaseSeeder.php": {
-    "mtime": 1795065802.7404687,
-    "seen": 1795705281.901844,
-    "ast_hash": "b87b61ff876674381b00b3e1fd71fc55",
+    "mtime": 1796826351.7181714,
+    "seen": 1796826474.343211,
+    "ast_hash": "e8c06b8a2e5fd4b0341543dc18f7bfb6",
     "semantic_hash": ""
   },
   "database/seeders/DeliveryCitySeeder.php": {
@@ -3198,9 +3198,9 @@
     "semantic_hash": ""
   },
   "lang/en/admin.php": {
-    "mtime": 1796730409.4412885,
-    "seen": 1796730468.2961643,
-    "ast_hash": "93d94523e2c267699da8f164259ef975",
+    "mtime": 1796826360.0018785,
+    "seen": 1796826474.3432896,
+    "ast_hash": "d7f17f1c317728d475e8eafd578b8d2d",
     "semantic_hash": ""
   },
   "lang/en/auth.php": {
@@ -3480,9 +3480,9 @@
     "semantic_hash": ""
   },
   "lang/ka/admin.php": {
-    "mtime": 1796730409.4412885,
-    "seen": 1796730468.29624,
-    "ast_hash": "40453faef129f8514972e83aa3d6201d",
+    "mtime": 1796826360.000875,
+    "seen": 1796826474.3434458,
+    "ast_hash": "0f022dcfd9b19a7f2feaec50746a37e0",
     "semantic_hash": ""
   },
   "lang/ka/auth.php": {
@@ -6525,6 +6525,30 @@
     "mtime": 1796684120.0,
     "seen": 1796730286.511046,
     "ast_hash": "8f2d9a9f7e504bd471247687e36664cb",
+    "semantic_hash": ""
+  },
+  "app/Services/Import/Drivers/Gldg/GldgDriver.php": {
+    "mtime": 1796826340.7018292,
+    "seen": 1796826474.3424125,
+    "ast_hash": "6243d2de3d94bf3f3f0113ef0a5268b8",
+    "semantic_hash": ""
+  },
+  "app/Services/Import/Drivers/Gldg/GldgJson.php": {
+    "mtime": 1796826529.759375,
+    "seen": 1796826577.5791113,
+    "ast_hash": "03c09db264f2483aeaa992a0f0487fe2",
+    "semantic_hash": ""
+  },
+  "app/Services/Import/JsonAnswerReader.php": {
+    "mtime": 1796826340.50752,
+    "seen": 1796826474.342478,
+    "ast_hash": "855952752cadc8920c6beddb42bd6429",
+    "semantic_hash": ""
+  },
+  "database/seeders/GldgSupplierSeeder.php": {
+    "mtime": 1796826340.8039196,
+    "seen": 1796826474.3432257,
+    "ast_hash": "3adbfff3f4f4a7030f2ea6183e70b5c2",
     "semantic_hash": ""
   },
   "package-lock.json": {

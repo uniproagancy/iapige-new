@@ -3,6 +3,7 @@
 namespace App\Services\Import\Drivers\Alta;
 
 use App\Models\Supplier;
+use App\Services\Import\JsonAnswerReader;
 use App\Services\Import\ProductPayload;
 use App\Services\Import\TaxonomyResolver;
 use App\Services\Import\VariantKey;
@@ -15,7 +16,7 @@ use App\Support\Figure;
  | arrives and says what it could not make sense of instead of throwing: the
  | person pasting is standing right there and can fix it.
  */
-class AltaJson
+class AltaJson implements JsonAnswerReader
 {
     public function __construct(protected Supplier $supplier) {}
 
