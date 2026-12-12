@@ -5,7 +5,6 @@ namespace App\Http\Middleware;
 use App\Services\Facebook\Pixel;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,7 +17,7 @@ class TrackPageView
         'payment/*',
         'invoice/*',
         'sitemap.xml', 'robots.txt', 'up',
-        'feeds/alta-stock.json',
+        'feed/*', 'feeds/*',
     ];
 
     protected const BOTS = [
@@ -46,16 +45,11 @@ class TrackPageView
             $this->ensureBrowserIds($request);
         }
 
-        $key = 'pixel:pageview:'.md5($request->ip().$request->userAgent().$request->url());
-        $eventId = Cache::get($key);
-
-        if (! $eventId) {
-            $eventId = Pixel::eventId('pv');
-            Cache::put($key, $eventId, now()->addMinutes(30));
-
-            if ($payload = $this->pixel->capture('PageView', [], $eventId)) {
-                $this->pixel->dispatchEvent('PageView', $payload);
-            }
+        // Only the two copies of this navigation share an ID. A network
+        // address and browser string can be shared by unrelated customers.
+        $eventId = Pixel::eventId('pv');
+        if ($payload = $this->pixel->capture('PageView', [], $eventId)) {
+            $this->pixel->dispatchEvent('PageView', $payload);
         }
 
         view()->share('fbEventId', $eventId);

@@ -24,9 +24,23 @@
                 <x-icon name="caret-down" size="14" class="fgroup__chev" />
             </button>
             <div class="fgroup__body">
+                {{-- Typed bounds wait for a pause in typing, so "1500" is not
+                     sent as 1, 15 and 150 on the way. --}}
                 <div class="price-row">
-                    <div class="price-box"><span>{{ __('catalog.from') }}</span><b>{{ money($listing['priceMin']) }}</b></div>
-                    <div class="price-box"><span>{{ __('catalog.to') }}</span><b>{{ money($max ?? $listing['priceMax']) }}</b></div>
+                    <label class="price-box">
+                        <span>{{ __('catalog.from') }}</span>
+                        <input type="number" inputmode="numeric" min="0" step="1"
+                               placeholder="{{ $listing['priceMin'] }}"
+                               aria-label="{{ __('catalog.price_min') }}"
+                               wire:model.live.debounce.800ms="min">
+                    </label>
+                    <label class="price-box">
+                        <span>{{ __('catalog.to') }}</span>
+                        <input type="number" inputmode="numeric" min="0" step="1"
+                               placeholder="{{ $listing['priceMax'] }}"
+                               aria-label="{{ __('catalog.price_max') }}"
+                               wire:model.live.debounce.800ms="max">
+                    </label>
                 </div>
                 <label class="sr-only" for="priceRange">{{ __('catalog.price_max') }}</label>
                 <input class="price-range" id="priceRange" type="range"

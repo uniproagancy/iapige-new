@@ -112,7 +112,8 @@ class Order extends Model
             ['id' => 'min'],
             fn ($q) => $q->whereNotNull('user_id')->where('from', self::NEW)
                 ->where(fn ($pickup) => $pickup->where('type', 'status')
-                    ->orWhere(fn ($opened) => $opened->where('type', OrderFollowup::OPENED)->where('to', self::NEW))),
+                    ->orWhere(fn ($opened) => $opened->where('type', OrderFollowup::OPENED)->where('to', self::NEW)
+                        ->whereNotIn('user_id', User::withRole(User::ADMIN)->select('id')))),
         );
     }
 
@@ -124,7 +125,8 @@ class Order extends Model
             ['id' => 'max'],
             fn ($q) => $q->where(fn ($queue) => $queue
                 ->where(fn ($opened) => $opened
-                    ->where('type', OrderFollowup::OPENED)->whereNotNull('user_id'))
+                    ->where('type', OrderFollowup::OPENED)->whereNotNull('user_id')
+                    ->whereNotIn('user_id', User::withRole(User::ADMIN)->select('id')))
                 ->orWhere(fn ($status) => $status
                     ->where('type', 'status')
                     ->where(fn ($transition) => $transition->where('to', self::NEW)
@@ -147,6 +149,7 @@ class Order extends Model
     {
         return $this->hasOne(OrderEvent::class)->ofMany(['id' => 'min'], function ($opened): void {
             $opened->where('order_events.type', OrderFollowup::OPENED)
+                ->whereNotIn('order_events.user_id', User::withRole(User::ADMIN)->select('id'))
                 ->whereIn('order_events.to', [self::NOANSWER, self::CALLLATER])
                 ->whereHas('order', fn ($order) => $order->whereColumn('orders.status', 'order_events.to'))
                 ->whereNotExists(function ($later): void {

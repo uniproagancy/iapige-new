@@ -4,10 +4,12 @@ namespace App\Livewire\Admin\Orders\Concerns;
 
 use App\Models\DeliveryCity;
 use App\Models\Order;
+use App\Models\OrderDelivery;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Delivery\DeliveryCalculator;
+use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Facebook\Pixel;
 use App\Services\Orders\OrderDeliveryRoute;
 use App\Services\Orders\OrderLines;
@@ -15,6 +17,7 @@ use App\Support\Catalog;
 use App\Support\Figure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
@@ -50,6 +53,15 @@ trait EditsOrder
 
     #[Locked]
     public float $savedShipping = 0.0;
+
+    #[Locked]
+    public array $savedDetails = [];
+
+    #[Locked]
+    public array $savedQuantities = [];
+
+    #[Locked]
+    public array $savedPrices = [];
 
     public string $comment = '';
 
@@ -98,6 +110,12 @@ trait EditsOrder
 
         $this->shippingOverride = (string) $order->shipping;
         $this->savedShipping = (float) $order->shipping;
+        $this->savedDetails = [
+            'name' => $this->name, 'phone' => $this->phone, 'email' => $this->email,
+            'cityId' => $this->cityId, 'comment' => $this->comment,
+        ];
+        $this->savedQuantities = $this->qty;
+        $this->savedPrices = $this->agreed;
     }
 
     public function updatedAddress(): void
@@ -119,7 +137,7 @@ trait EditsOrder
             throw ValidationException::withMessages(['address' => __('order_address.required')]);
         }
 
-        $order = DB::transaction(function () {
+        $order = DB::transaction(function () use ($actor) {
             $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
 
             if ($this->delivery !== 'courier' || $order->delivery !== 'courier') {
@@ -130,14 +148,19 @@ trait EditsOrder
                 return $order;
             }
 
-            if ($this->address !== $this->savedAddress && $order->status === Order::CANCELLED) {
+            if ($this->address !== $this->savedAddress && ! $this->mayEdit($order)) {
                 throw ValidationException::withMessages(['address' => __('admin.order_closed_for_edit')]);
             }
 
             $address = $this->addressForSave($order);
 
             if ((string) $address !== (string) $order->address) {
-                $order->update(['address' => $address]);
+                if ($this->historical($order)) {
+                    $order->fill(['address' => $address])->saveQuietly();
+                    app(OrderDeliveryManager::class)->refreshClosedOrderDetails($order, $actor, ['address']);
+                } else {
+                    $order->update(['address' => $address]);
+                }
                 $order->events()->create([
                     'user_id' => auth()->id(),
                     'type' => 'note',
@@ -199,7 +222,7 @@ trait EditsOrder
             return;
         }
 
-        if (! $this->editable()) {
+        if (! $this->paymentEditable()) {
             $this->payment = (string) $this->order->payment;
 
             $this->dispatch('toast', type: 'error', message: __('admin.order_closed_for_edit'));
@@ -217,6 +240,7 @@ trait EditsOrder
 
         DB::transaction(function () use ($value) {
             $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
+            abort_unless($this->mayEdit($order) && ! $this->historical($order), 403);
             $this->paymentBank = trim($this->paymentBank);
             $this->validate(['paymentBank' => [
                 $value === 'transfer' && $order->status === Order::COMPLETED ? 'required' : 'nullable',
@@ -272,7 +296,46 @@ trait EditsOrder
 
     public function editable(): bool
     {
-        return $this->order->status !== Order::CANCELLED;
+        return $this->mayEdit($this->order);
+    }
+
+    // A completed order was already dispatched by staff. Only the actual owner,
+    // not any user admitted by the broader admin-area gate, may edit it now.
+    protected function mayEdit(Order $order): bool
+    {
+        if ($order->trashed() || ! auth()->user()?->isStaff()) {
+            return false;
+        }
+
+        return auth()->user()->isAdmin() || (! $order->isArchived() && ! $this->historical($order));
+    }
+
+    // Historical handover/settlement facts are not editable through the general
+    // order form. A closed record can still receive explicit metadata corrections.
+    protected function historical(Order $order): bool
+    {
+        if ($order->status === Order::CANCELLED) {
+            return true;
+        }
+        $delivery = Schema::hasTable('order_deliveries')
+            ? OrderDelivery::where('order_id', $order->id)->first(['status', 'delivered_at']) : null;
+        if ($delivery) {
+            return in_array($delivery->status, [OrderDelivery::DELIVERED, OrderDelivery::CANCELLED], true)
+                || $delivery->delivered_at !== null;
+        }
+
+        // A lost delivery snapshot is not permission to reopen a past handover.
+        return $order->events()->where('type', 'delivery_delivered')->exists();
+    }
+
+    public function financialDetailsEditable(): bool
+    {
+        return $this->editable() && ! $this->historical($this->order);
+    }
+
+    public function paymentEditable(): bool
+    {
+        return $this->financialDetailsEditable();
     }
 
     public function found()
@@ -290,6 +353,7 @@ trait EditsOrder
 
     public function add(int $id): void
     {
+        abort_unless($this->financialDetailsEditable(), 403);
         $sellable = Product::whereKey($id)
             ->where('status', Product::STATUS_ACTIVE)
             ->where('is_preorder', false)
@@ -307,6 +371,7 @@ trait EditsOrder
 
     public function increment(int $id): void
     {
+        abort_unless($this->financialDetailsEditable(), 403);
         if (isset($this->qty[$id])) {
             $this->qty[$id] = min(99, $this->qty[$id] + 1);
         }
@@ -314,6 +379,7 @@ trait EditsOrder
 
     public function decrement(int $id): void
     {
+        abort_unless($this->financialDetailsEditable(), 403);
         if (! isset($this->qty[$id])) {
             return;
         }
@@ -323,6 +389,7 @@ trait EditsOrder
 
     public function remove(int $id): void
     {
+        abort_unless($this->financialDetailsEditable(), 403);
         unset($this->qty[$id]);
     }
 
@@ -407,7 +474,8 @@ trait EditsOrder
      */
     public function carryShipping(): void
     {
-        if (! $this->editable() || $this->order->is_paid
+        Gate::authorize('admin');
+        if (! $this->paymentEditable() || $this->order->is_paid
             || $this->shippingOverride === null || trim((string) $this->shippingOverride) === '') {
             return;
         }
@@ -423,10 +491,27 @@ trait EditsOrder
             return;
         }
 
-        $this->order->update([
-            'shipping' => $shipping,
-            'total' => round((float) $this->order->subtotal + $shipping, 2),
-        ]);
+        $changed = DB::transaction(function () use ($shipping, &$was) {
+            $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
+            abort_unless($this->mayEdit($order) && ! $this->historical($order), 403);
+            if ($order->is_paid) {
+                return false;
+            }
+            $was = (float) $order->shipping;
+            if (abs($shipping - $was) < 0.005) {
+                return false;
+            }
+            $order->update([
+                'shipping' => $shipping,
+                'total' => round((float) $order->subtotal + $shipping, 2),
+            ]);
+            $this->order = $order;
+
+            return true;
+        });
+        if (! $changed) {
+            return;
+        }
         $this->savedShipping = $shipping;
 
         $this->order->events()->create([
@@ -440,6 +525,7 @@ trait EditsOrder
 
     public function recalculateShipping(): void
     {
+        abort_unless($this->financialDetailsEditable(), 403);
         $this->shippingOverride = null;
     }
 
@@ -448,6 +534,12 @@ trait EditsOrder
         Gate::authorize('admin');
         if (! $this->editable()) {
             $this->dispatch('toast', type: 'error', message: __('admin.order_closed_for_edit'));
+
+            return;
+        }
+
+        if ($this->historical($this->order)) {
+            $this->saveHistoricalDetails();
 
             return;
         }
@@ -478,7 +570,7 @@ trait EditsOrder
         DB::transaction(function () {
             $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
 
-            if ($order->status === Order::CANCELLED) {
+            if (! $this->mayEdit($order) || $this->historical($order)) {
                 throw ValidationException::withMessages(['address' => __('admin.order_closed_for_edit')]);
             }
 
@@ -492,22 +584,27 @@ trait EditsOrder
             }
             $beforeBank = $order->payment_bank;
 
-            $this->moveSales($order);
-
             $lines = $this->lines();
             $shipping = $this->shipping();
             $subtotal = (float) array_sum(array_column($lines, 'sum'));
 
-            $order->items()->delete();
+            // Do not regenerate item IDs when an administrator only corrects
+            // customer details on a completed delivery awaiting its handover.
+            if ($order->status !== Order::COMPLETED || $this->qty != $this->savedQuantities || $this->agreed != $this->savedPrices) {
+                $this->moveSales($order);
+                $order->items()->delete();
 
-            $order->items()->createMany(array_map(fn (array $line) => [
-                'product_id' => $line['id'],
-                'sku' => $line['sku'],
-                'name' => $line['name'],
-                'price' => $line['price'],
-                'qty' => $line['qty'],
-                'sum' => $line['sum'],
-            ], $lines));
+                $order->items()->createMany(array_map(fn (array $line) => [
+                    'product_id' => $line['id'],
+                    'sku' => $line['sku'],
+                    'name' => $line['name'],
+                    'price' => $line['price'],
+                    'qty' => $line['qty'],
+                    'sum' => $line['sum'],
+                ], $lines));
+            } else {
+                $subtotal = (float) $order->subtotal;
+            }
 
             /* A quick order carries a telephone number and nothing else, so
                there is no city to write until somebody rings back and asks.
@@ -552,6 +649,67 @@ trait EditsOrder
         $this->order = $this->order->fresh(['items.product.images', 'events.user', 'user']);
         $this->fillFromOrder();
 
+        $this->dispatch('toast', message: __('admin.saved'));
+    }
+
+    private function saveHistoricalDetails(): void
+    {
+        Gate::authorize('owner');
+        $actor = User::findOrFail(auth()->id());
+        abort_unless($actor->isAdmin(), 403);
+        $this->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['required', 'string', 'max:40'],
+            'email' => ['nullable', 'email', 'max:120'],
+            'cityId' => ['nullable', 'exists:delivery_cities,id'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $this->order = DB::transaction(function () use ($actor) {
+            $order = Order::whereKey($this->order->id)->lockForUpdate()->firstOrFail();
+            abort_unless($this->historical($order), 422);
+            $attributes = [];
+            $columns = ['name' => 'name', 'phone' => 'phone', 'email' => 'email', 'comment' => 'comment', 'cityId' => 'delivery_city_id'];
+            foreach ($columns as $field => $column) {
+                $before = $this->savedDetails[$field] ?? null;
+                $requested = $this->{$field};
+                $current = $order->{$column};
+                if ((string) $requested === (string) $before) {
+                    continue;
+                }
+                if ((string) $current !== (string) $before && (string) $current !== (string) $requested) {
+                    throw ValidationException::withMessages([$field => __('order_delivery_route.details_conflict')]);
+                }
+                $attributes[$column] = in_array($field, ['email', 'comment'], true) ? ($requested ?: null) : $requested;
+            }
+            if (array_key_exists('delivery_city_id', $attributes)) {
+                $attributes['city'] = $this->cityId ? DeliveryCity::withTranslation()->find($this->cityId)?->name : null;
+            }
+            $attributes['address'] = $this->addressForSave($order);
+            if ($this->address !== $this->savedAddress && trim($this->address) === '') {
+                throw ValidationException::withMessages(['address' => __('order_address.required')]);
+            }
+            $order->fill($attributes);
+            $changed = array_keys($order->getDirty());
+            if ($changed !== []) {
+                // Do not invoke the regular order observer/dispatch from a
+                // correction of a previously delivered or cancelled order.
+                $order->saveQuietly();
+                app(OrderDeliveryManager::class)->refreshClosedOrderDetails($order, $actor, $changed);
+                $order->events()->create([
+                    'user_id' => $actor->id, 'type' => 'note',
+                    'note' => __('admin.order_edited', [
+                        'name' => $actor->name, 'was' => money($order->total), 'now' => money($order->total),
+                    ]),
+                ]);
+            }
+
+            return $order;
+        });
+
+        $this->order->refresh()->load(['items.product.images', 'events.user', 'user']);
+        $this->fillFromOrder();
         $this->dispatch('toast', message: __('admin.saved'));
     }
 

@@ -10,6 +10,7 @@ return [
     'from' => 'from',
     'to' => 'to',
     'price_max' => 'Maximum price',
+    'price_min' => 'Minimum price',
     'brand' => 'Brand',
     'show' => 'Show :count products',
     'found' => ':count products found',

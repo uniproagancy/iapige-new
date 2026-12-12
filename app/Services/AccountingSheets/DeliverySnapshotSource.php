@@ -7,6 +7,7 @@ namespace App\Services\AccountingSheets;
 use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\PaymentMethod;
+use App\Services\Orders\OrderResponsibility;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +74,7 @@ final class DeliverySnapshotSource
                 }
             }
 
+            $responsibilities = app(OrderResponsibility::class)->forOrders($deliveries->pluck('order'));
             $methods = PaymentMethod::query()->withTranslation('ka')
                 ->whereIn('code', $deliveries->pluck('payment')->filter()->unique()->all())
                 ->get()->keyBy('code');
@@ -101,7 +103,7 @@ final class DeliverySnapshotSource
                 $paymentLabel = $this->paymentLabel($delivery, $order, $methods->get($payment));
                 $city = trim((string) $delivery->city);
                 $address = $this->customerAddress($city, trim((string) $delivery->address));
-                $operator = trim((string) $order->completedBy?->user?->name);
+                $operator = trim((string) ($responsibilities[$order->id]['name'] ?? ''));
 
                 foreach ($delivery->allItems->sortBy('id', SORT_NUMERIC) as $item) {
                     $active = (bool) $item->is_active;
@@ -142,12 +144,17 @@ final class DeliverySnapshotSource
                         'operator_name' => $operator,
                         // The site's internal product SKU is not the supplier SKU.
                         'supplier_sku' => trim((string) $item->supplier_sku),
+                        'product_sku' => trim((string) $item->sku),
                         'product_name' => trim((string) $item->name),
                         'qty' => $qty,
                         'unit_sale_cents' => $this->cents((string) $item->price),
                         // Shipping is customer-paid, not the user's manual courier cost.
                         // Assign it to the first ACTIVE position once, never tombstones.
                         'customer_shipping_cents' => $firstLine ? $this->cents((string) $delivery->shipping) : 0,
+                        // A confirmed receipt may differ from today's order/item prices.
+                        // Keep its full amount, including customer shipping, only once.
+                        'cash_received_cents' => $firstLine && $lineStatus === 'delivered' && $payment === 'cash'
+                            ? $this->cents((string) ($delivery->hasCashReceipt() ? $delivery->cash_received_amount : $delivery->total)) : 0,
                         'first_line' => $firstLine,
                     ];
                 }

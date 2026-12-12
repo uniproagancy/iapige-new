@@ -26,6 +26,8 @@ class PaymentCallback extends Model
 
     public const NOT_PAID = 'not_paid';
 
+    public const INFORMATIONAL = 'informational';
+
     public const FAILED = 'failed';
 
     /* A body past this is cut: no bank sends that much, and a stranger

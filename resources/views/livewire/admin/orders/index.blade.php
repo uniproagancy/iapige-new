@@ -38,7 +38,7 @@
     ];
 @endphp
 
-<div class="orders-board" @if (\App\Services\OrderFollowup::isFollowup($status)) wire:poll.30s.visible @endif>
+<div class="orders-board" @if (\App\Services\OrderFollowup::isFollowup($status) || $chatLeads !== null) wire:poll.30s.visible @endif>
     <style>
         .orders-board .adm-held-tab{color:#d48bff;border:1px solid #b369db;background:transparent}
         .orders-board .adm-held-tab:hover,.orders-board .adm-held-tab.is-selected{color:#f2ddff;background:#b369db30}
@@ -86,10 +86,13 @@
                 aria-pressed="{{ $status === '' ? 'true' : 'false' }}">
             {{ __('admin.all') }}
             <span class="badge bg-white text-dark ms-50">{{ $allCount }}</span>
+            @if (array_sum($chatLeadCounts))
+                <span class="badge badge-light-info ms-25" title="{{ __('sales_chat_admin.leads') }}">{{ __('sales_chat_admin.lead_badge') }} {{ array_sum($chatLeadCounts) }}</span>
+            @endif
         </button>
 
         @foreach ($statuses as $key => $label)
-            @continue (! ($counts[$key] ?? 0))
+            @continue (! (($counts[$key] ?? 0) || ($chatLeadCounts[$key] ?? 0)))
             @continue (in_array($key, \App\Livewire\Admin\Orders\Index::ARCHIVED, true) && $status !== $key)
             {{-- cancelled has a chip of its own below --}}
             @continue ($key === 'cancelled')
@@ -103,7 +106,10 @@
                     data-order-status="{{ $key }}" aria-pressed="{{ $status === $key ? 'true' : 'false' }}"
                     wire:click="$set('status', '{{ $status === $key ? '' : $key }}')">
                 {{ $label }}
-                <span class="badge bg-white text-dark ms-50">{{ $counts[$key] }}</span>
+                <span class="badge bg-white text-dark ms-50">{{ $counts[$key] ?? 0 }}</span>
+                @if ($chatLeadCounts[$key] ?? 0)
+                    <span class="badge badge-light-info ms-25" title="{{ __('sales_chat_admin.leads') }}">{{ __('sales_chat_admin.lead_badge') }} {{ $chatLeadCounts[$key] }}</span>
+                @endif
             </button>
         @endforeach
 
@@ -140,14 +146,24 @@
             </button>
         @endif
 
-        @if ($counts['cancelled'] ?? 0)
+        @if (($counts['cancelled'] ?? 0) || ($chatLeadCounts['cancelled'] ?? 0))
             <button type="button"
                     @class(['btn btn-sm',
                         'btn-secondary' => $status === 'cancelled',
                         'btn-outline-secondary' => $status !== 'cancelled'])
                     wire:click="$set('status', '{{ $status === 'cancelled' ? '' : 'cancelled' }}')">
                 {{ $statuses['cancelled'] }}
-                <span class="badge bg-white text-dark ms-50">{{ $counts['cancelled'] }}</span>
+                <span class="badge bg-white text-dark ms-50">{{ $counts['cancelled'] ?? 0 }}</span>
+                @if ($chatLeadCounts['cancelled'] ?? 0)
+                    <span class="badge badge-light-info ms-25" title="{{ __('sales_chat_admin.leads') }}">{{ __('sales_chat_admin.lead_badge') }} {{ $chatLeadCounts['cancelled'] }}</span>
+                @endif
+            </button>
+        @endif
+        @if ($chatLeadCounts['closed'] ?? 0)
+            <button type="button" @class(['btn btn-sm', 'btn-secondary' => $status === 'closed', 'btn-outline-secondary' => $status !== 'closed'])
+                    wire:click="$set('status', '{{ $status === 'closed' ? '' : 'closed' }}')" aria-pressed="{{ $status === 'closed' ? 'true' : 'false' }}">
+                {{ __('sales_chat_admin.leads') }} · {{ __('sales_chat_admin.states.closed') }}
+                <span class="badge badge-light-info ms-50">{{ $chatLeadCounts['closed'] }}</span>
             </button>
         @endif
     </div>
@@ -201,6 +217,9 @@
                     @endforeach
 
                     <option value="done">{{ __('admin.order_done_paid') }}</option>
+                    @if ($chatLeadCounts['closed'] ?? 0)
+                        <option value="closed">{{ __('sales_chat_admin.leads') }} · {{ __('sales_chat_admin.states.closed') }}</option>
+                    @endif
                 </select>
             </div>
 
@@ -271,8 +290,101 @@
                 <span class="d-flex align-items-center gap-25">
                     {!! $icon('money') !!} {{ money($totals['revenue']) }}
                 </span>
+                @if ($chatLeads !== null)
+                    <span class="d-flex align-items-center gap-25 text-info">
+                        {!! $icon('phone') !!} {{ __('sales_chat_admin.leads') }}: {{ $chatLeads->total() }}
+                    </span>
+                @endif
             </div>
         </x-slot:filters>
+
+        @if ($chatLeads !== null && $chatLeads->total() > 0)
+            {{-- Real, unconverted chat callbacks: a distinct queue, never actual Orders or financial rows. --}}
+            <section class="border rounded-3 m-1 mb-2" aria-label="{{ __('sales_chat_admin.leads') }}" data-chat-lead-queue>
+                <div class="px-1 py-75 d-flex flex-wrap align-items-center gap-1 border-bottom">
+                    <span class="fw-bolder text-info">{!! $icon('phone', 'me-25') !!} {{ __('sales_chat_admin.leads') }}</span>
+                    <span class="badge badge-light-info">{{ $chatLeads->total() }}</span>
+                    @if (($chatLeadCounts['new'] ?? 0) > 0)
+                        <span class="small text-muted ms-auto">{{ __('sales_chat_admin.lead_waiting_for_call') }}: {{ $chatLeadCounts['new'] }}</span>
+                    @endif
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover adm-table align-middle mb-0">
+                        <thead><tr>
+                            <th class="text-nowrap">{{ __('sales_chat_admin.lead_badge') }}</th>
+                            <th>{{ __('admin.customer') }}</th>
+                            <th>{{ __('sales_chat_admin.lead_context') }}</th>
+                            <th>{{ __('admin.order_picked_up_by') }}</th>
+                            <th class="text-center">{{ __('admin.status') }}</th>
+                            <th class="text-end">{{ __('admin.actions') }}</th>
+                        </tr></thead>
+                        <tbody>
+                            @foreach ($chatLeads as $lead)
+                                @php($leadStatus = $lead->workflow_status)
+                                @php($leadUrl = route('admin.sales-chat.leads', ['conversation' => $lead->conversation_id]))
+                                @php($leadPhone = preg_replace('/[^0-9+]/', '', (string) $lead->phone))
+                                @php($leadCustomTone = in_array($leadStatus, $customStatusTones, true))
+                                <tr wire:key="chat-lead-{{ $lead->id }}" data-chat-lead-id="{{ $lead->id }}">
+                                    <td class="text-nowrap">
+                                        <a class="fw-bolder text-info" href="{{ $leadUrl }}">#LEAD-{{ $lead->id }}</a>
+                                        <small class="d-block text-muted">{{ $lead->created_at?->format('d.m.Y H:i') }}</small>
+                                    </td>
+                                    <td>
+                                        <span class="fw-bolder d-block">{{ trim((string) $lead->name) ?: __('sales_chat.guest') }}</span>
+                                        @if ($leadPhone !== '')
+                                            <a class="small text-muted" href="tel:{{ $leadPhone }}">{{ $lead->phone }}</a>
+                                        @endif
+                                    </td>
+                                    <td style="min-width:160px;overflow-wrap:anywhere">
+                                        {{ trim((string) $lead->product_name) ?: '—' }}
+                                        @if (trim((string) $lead->product_sku) !== '')
+                                            <small class="text-muted d-block">{{ $lead->product_sku }}</small>
+                                        @endif
+                                    </td>
+                                    <td class="text-nowrap">
+                                        @if ($lead->workflow_opened_by_name)
+                                            <span class="d-block">{{ $lead->workflow_opened_by_name }}</span>
+                                            @if ($lead->workflow_opened_at)
+                                                <small class="text-muted">{{ \Carbon\CarbonImmutable::parse($lead->workflow_opened_at, config('app.timezone', 'Asia/Tbilisi'))->timezone('Asia/Tbilisi')->format('d.m H:i') }}</small>
+                                            @endif
+                                        @else
+                                            <span class="text-muted">—</span>
+                                        @endif
+                                    </td>
+                                    <td class="text-center">
+                                        <span @class(['badge rounded-pill', 'adm-order-status-badge' => $leadCustomTone,
+                                                     'badge-light-'.($tone[$leadStatus] ?? 'secondary') => ! $leadCustomTone])
+                                              data-order-status="{{ $leadStatus }}">
+                                            {{ $leadStatus === 'closed' ? __('sales_chat_admin.states.closed') : ($statuses[$leadStatus] ?? $leadStatus) }}
+                                        </span>
+                                        @if ($leadStatus === 'new')
+                                            <small class="d-block text-warning mt-25">
+                                                {{ in_array($lead->workflow_requeued_from, ['noanswer', 'calllater'], true)
+                                                    ? __('order_lead.'.($lead->workflow_requeued_from === 'noanswer' ? 'redial_noanswer' : 'redial_calllater'))
+                                                    : __('sales_chat_admin.lead_waiting_for_call') }}
+                                            </small>
+                                        @elseif (in_array($leadStatus, ['noanswer', 'calllater'], true) && $lead->workflow_due_at)
+                                            <small class="d-block text-muted mt-25">{{ __('order_lead.scheduled_for', ['time' => \Carbon\CarbonImmutable::parse($lead->workflow_due_at, config('app.timezone', 'Asia/Tbilisi'))->timezone('Asia/Tbilisi')->format('d.m.Y H:i')]) }}</small>
+                                        @endif
+                                        @if ($lead->workflow_operator_name)
+                                            <small class="d-block text-muted mt-25">{{ $lead->workflow_operator_name }}</small>
+                                        @endif
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        <a class="btn btn-sm btn-outline-info" href="{{ $leadUrl }}" title="{{ __('admin.open') }}">
+                                            {!! $icon('eye', 'me-25') !!} {{ __('admin.open') }}
+                                        </a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @if ($chatLeads->hasPages())
+                    <div class="px-1 pt-1">{{ $chatLeads->links() }}</div>
+                @endif
+            </section>
+        @endif
 
         <div class="table-responsive">
             <table class="table table-hover adm-table align-middle mb-0">

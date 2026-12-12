@@ -6,6 +6,8 @@ use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use XMLReader;
 use XMLWriter;
 
 abstract class ProductFeed
@@ -27,47 +29,132 @@ abstract class ProductFeed
 
     public function generate(): string
     {
-        $locale = $this->config['locale'];
         $previous = app()->getLocale();
-        app()->setLocale($locale);
-
         $path = Storage::disk('local')->path($this->config['path']);
-        @mkdir(dirname($path), 0755, true);
+        $directory = dirname($path);
+        $temporary = null;
+        $lastProductId = null;
+        $stage = 'initialize';
+        $this->written = 0;
+        $this->skipped = array_fill_keys(array_keys($this->skipped), 0);
 
-        $temporary = $path.'.tmp';
+        try {
+            app()->setLocale($this->config['locale']);
 
-        $xml = new XMLWriter;
-        $xml->openUri($temporary);
-        $xml->setIndent(true);
-        $xml->setIndentString('  ');
-        $xml->startDocument('1.0', 'UTF-8');
-        $xml->startElement('rss');
-        $xml->writeAttribute('version', '2.0');
-        $xml->writeAttribute('xmlns:g', 'http://base.google.com/ns/1.0');
-        $xml->startElement('channel');
-        $xml->writeElement('title', $this->config['title']);
-        $xml->writeElement('link', config('app.url'));
-        $xml->writeElement('description', $this->config['description']);
-
-        $this->query()->chunkById(200, function ($products) use ($xml) {
-            foreach ($products as $product) {
-                $this->writeItem($xml, $product);
+            if (! is_dir($directory) && ! mkdir($directory, 0755, true)) {
+                throw new RuntimeException('Feed directory could not be created.');
             }
 
-            gc_collect_cycles();
-        });
+            $temporary = tempnam($directory, '.'.$this->key().'-');
+            if ($temporary === false || dirname($temporary) !== realpath($directory)) {
+                throw new RuntimeException('Feed temporary file could not be created.');
+            }
 
-        $xml->endElement();
-        $xml->endElement();
-        $xml->endDocument();
-        $xml->flush();
+            $xml = new XMLWriter;
+            if (! $xml->openUri($temporary)) {
+                throw new RuntimeException('Feed temporary file could not be opened.');
+            }
+            $xml->setIndent(true);
+            $xml->setIndentString('  ');
+            $xml->startDocument('1.0', 'UTF-8');
+            $xml->startElement('rss');
+            $xml->writeAttribute('version', '2.0');
+            $xml->writeAttribute('xmlns:g', 'http://base.google.com/ns/1.0');
+            $xml->startElement('channel');
+            $xml->writeElement('title', $this->config['title']);
+            $xml->writeElement('link', config('app.url'));
+            $xml->writeElement('description', $this->config['description']);
 
-        rename($temporary, $path);
-        app()->setLocale($previous);
+            $stage = 'write_products';
+            $processed = 0;
+            $this->query()->chunkById(100, function ($products) use ($xml, &$lastProductId, &$processed): void {
+                foreach ($products as $product) {
+                    $lastProductId = $product->getKey();
+                    $this->writeItem($xml, $product);
+                    $processed++;
+                }
 
-        Log::info($this->key().' feed generated', ['items' => $this->written] + $this->skipped);
+                if ((int) ceil($processed / 100) % 10 === 0) {
+                    error_log($this->key().' feed progress: '.$processed.' processed; '.$this->written.' written; last product '.$lastProductId);
+                }
+                gc_collect_cycles();
+            });
 
-        return $path;
+            $stage = 'validate';
+            if (! $xml->endElement() || ! $xml->endElement() || ! $xml->endDocument() || $xml->flush() === false) {
+                throw new RuntimeException('Feed output could not be completed.');
+            }
+            unset($xml);
+
+            $this->validateCandidate($temporary);
+
+            $stage = 'publish';
+            if (! chmod($temporary, 0644) || ! rename($temporary, $path)) {
+                throw new RuntimeException('Feed candidate could not replace the previous complete file.');
+            }
+            $temporary = null;
+
+            Log::info($this->key().' feed generated', ['items' => $this->written] + $this->skipped);
+
+            return $path;
+        } catch (\Throwable $error) {
+            Log::error($this->key().' feed generation failed', [
+                'stage' => $stage,
+                'last_product_id' => $lastProductId,
+                'items' => $this->written,
+                'error_type' => get_class($error),
+            ]);
+            throw new RuntimeException($this->key().' feed generation failed at '.$stage.'; last product '.($lastProductId ?? 'none').'.', 0, $error);
+        } finally {
+            if (is_string($temporary) && is_file($temporary)) {
+                unlink($temporary);
+            }
+            app()->setLocale($previous);
+        }
+    }
+
+    /** Never replace the last complete catalog with a truncated or empty one. */
+    protected function validateCandidate(string $path): void
+    {
+        if ($this->written === 0) {
+            throw new RuntimeException('Feed candidate has no products.');
+        }
+
+        $reader = new XMLReader;
+        $previous = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+        $ids = [];
+        $items = 0;
+        $closed = false;
+
+        try {
+            if (! $reader->open($path, null, LIBXML_NONET)) {
+                throw new RuntimeException('Feed candidate could not be read.');
+            }
+
+            while ($reader->read()) {
+                if ($reader->nodeType === XMLReader::ELEMENT && $reader->depth === 2 && $reader->localName === 'item') {
+                    $items++;
+                } elseif ($reader->nodeType === XMLReader::ELEMENT && $reader->depth === 3
+                    && $reader->localName === 'id' && $reader->namespaceURI === 'http://base.google.com/ns/1.0') {
+                    $id = trim($reader->readString());
+                    if ($id === '' || isset($ids[$id])) {
+                        throw new RuntimeException('Feed candidate includes a missing or duplicate product ID.');
+                    }
+                    $ids[$id] = true;
+                } elseif ($reader->nodeType === XMLReader::END_ELEMENT && $reader->depth === 0 && $reader->localName === 'rss') {
+                    $closed = true;
+                }
+            }
+
+            if (! $closed || libxml_get_errors() !== [] || $items !== $this->written || count($ids) !== $items) {
+                throw new RuntimeException('Feed candidate is incomplete or has a mismatched product count.');
+            }
+        } finally {
+            $reader->close();
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 
     protected function query()

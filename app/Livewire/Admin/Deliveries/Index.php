@@ -15,10 +15,12 @@ use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Delivery\SupplierItemCodes;
 use App\Services\Delivery\SupplierItemIdentity;
 use App\Services\Orders\OrderRestorer;
+use App\Services\Orders\OrderResponsibility;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -29,7 +31,7 @@ class Index extends Component
 {
     private const HISTORY_BATCH_SIZE = 50;
 
-    private const DELIVERY_ACTION_MODALS = ['picked-up', 'delivered', 'cash-delivered', 'cash-received'];
+    private const DELIVERY_ACTION_MODALS = ['picked-up', 'delivered', 'cash-delivered', 'cash-received', 'cod-transfer'];
 
     #[Url(as: 'q', except: '')]
     public string $search = '';
@@ -81,6 +83,18 @@ class Index extends Component
     #[Locked]
     public ?string $editRouteAtOpen = null;
 
+    #[Locked]
+    public ?string $terminalEditVersion = null;
+
+    #[Locked]
+    public ?string $responsibilityVersion = null;
+
+    #[Locked]
+    public array $editFormSnapshot = [];
+
+    #[Locked]
+    public array $editItemsSnapshot = [];
+
     public string $correctionTarget = 'not_picked_up';
 
     public array $form = [];
@@ -98,6 +112,8 @@ class Index extends Component
     public string $newDate = '';
 
     public string $reason = '';
+
+    public string $codTransferBank = '';
 
     public array $workingDays = [];
 
@@ -286,8 +302,8 @@ class Index extends Component
                     ->where('picked_up_at', '<', $day->addDay()->setTimezone($storageZone));
             })
             ->when($this->operator !== '' && $user->isStaff() && ! $this->courierPreview, fn (Builder $query) => $query
-                ->whereHas('order.completedBy', fn (Builder $completion) => $completion
-                    ->where('order_events.user_id', (int) $this->operator)))
+                ->whereHas('order', fn (Builder $order) => $order
+                    ->whereRaw(OrderResponsibility::idSql().' = ?', [(int) $this->operator])))
             ->when($term !== '', function ($q) use ($term, $digits) {
                 $q->where(function ($search) use ($term, $digits) {
                     $search->where('name', 'like', '%'.$term.'%')
@@ -319,29 +335,43 @@ class Index extends Component
         $this->activeId = $delivery->id;
         $this->modal = $modal;
         $this->reason = '';
+        $this->codTransferBank = '';
         $this->expectedCashAmount = null;
         $this->correctionVersion = null;
         $this->correctionTarget = 'not_picked_up';
+        $this->terminalEditVersion = $this->responsibilityVersion = null;
+        $this->editFormSnapshot = $this->editItemsSnapshot = [];
     }
 
     public function openEdit(int $id): void
     {
-        $this->staff();
+        $user = $this->staff();
         $delivery = $this->findDelivery($id);
-        abort_unless($delivery->isEditable(), 422);
+        $terminal = ! $delivery->isEditable() || $delivery->order?->status === Order::CANCELLED;
+        abort_unless($delivery->order && ! $delivery->order->trashed() && (! $terminal || $user->isAdmin()), 403);
         $this->open('edit', $delivery);
+        if ($terminal) {
+            $this->terminalEditVersion = $this->manager()->terminalEditVersion($delivery);
+        }
         $this->form = Arr::only($delivery->toArray(), ['name', 'phone', 'address', 'courier_id', 'notes']);
         $this->form['route'] = $this->editRouteAtOpen = $delivery->order->is_regional ? 'postal' : 'courier';
         if ($delivery->payment === 'transfer') {
             $this->form['payment_bank'] = $delivery->payment_bank;
         }
         $this->form['delivery_date'] = $delivery->delivery_date->toDateString();
+        if ($user->isAdmin()) {
+            $responsibility = app(OrderResponsibility::class)->details($delivery->order);
+            $this->responsibilityVersion = $responsibility['version'];
+            $this->form['responsible_operator_id'] = $responsibility['id'];
+        }
         $this->itemForms = $delivery->items->mapWithKeys(fn ($item) => [$item->id => Arr::only($item->toArray(), [
             'supplier_id', 'supplier_name', 'supplier_sku', 'warehouse', 'pickup_address',
         ])])->all();
         $this->nativeSkuForms = $this->nativeSkuHashes = [];
         $this->nativeSkuSavedItemId = null;
-        foreach ($delivery->items as $item) {
+        $this->editFormSnapshot = $this->form;
+        $this->editItemsSnapshot = $this->itemForms;
+        foreach ($terminal ? [] : $delivery->items as $item) {
             $this->nativeSkuForms[$item->id] = app(SupplierItemIdentity::class)->resolve($item)['native_sku'] ?? '';
             $this->nativeSkuHashes[$item->id] = app(SupplierItemCodes::class)->editHash($item);
         }
@@ -376,7 +406,9 @@ class Index extends Component
     {
         $user = $this->staff();
         abort_unless($this->modal === 'edit' && $this->activeId, 422);
-        $item = $this->findDelivery($this->activeId)->items->firstWhere('id', $itemId);
+        $delivery = $this->findDelivery($this->activeId);
+        abort_unless($delivery->isEditable() && $delivery->order?->status !== Order::CANCELLED, 403);
+        $item = $delivery->items->firstWhere('id', $itemId);
         abort_unless($item && isset($this->nativeSkuHashes[$itemId]) && $this->nativeSkuHashes[$itemId] !== ''
             && (int) ($this->itemForms[$itemId]['supplier_id'] ?? 0) === (int) $item->supplier_id, 422);
         $this->validate(['nativeSkuForms.'.$itemId => ['nullable', 'string', 'max:191']]);
@@ -385,20 +417,36 @@ class Index extends Component
         $this->nativeSkuSavedItemId = $itemId;
     }
 
+    public function saveResponsibleOperator(): void
+    {
+        $user = $this->staff();
+        abort_unless($user->isAdmin() && $this->modal === 'edit' && $this->activeId, 403);
+        $this->validate(['form.responsible_operator_id' => 'required|integer|exists:users,id']);
+        $delivery = $this->findDelivery($this->activeId);
+        app(OrderResponsibility::class)->assign($delivery->order_id, (int) $this->form['responsible_operator_id'], $user, (string) $this->responsibilityVersion);
+        $responsibility = app(OrderResponsibility::class)->details($delivery->order_id);
+        $this->responsibilityVersion = $responsibility['version'];
+        $this->form['responsible_operator_id'] = $responsibility['id'];
+        $this->dispatch('toast', message: __('admin_order_edit.saved'));
+    }
+
     public function saveEdit(): void
     {
         $user = $this->staff();
         abort_unless($this->modal === 'edit' && $this->activeId, 422);
         $delivery = $this->findDelivery($this->activeId);
+        $terminal = ! $delivery->isEditable() || $delivery->order?->status === Order::CANCELLED;
+        abort_if($terminal && (! $user->isAdmin() || $this->terminalEditVersion === null), 403);
         $this->validate([
             'form.name' => 'required|string|min:2|max:255',
             'form.phone' => 'required|string|min:9|max:32',
             'form.address' => [filled($delivery->address) ? 'required' : 'nullable', 'string', 'min:5', 'max:255'],
-            'form.delivery_date' => 'required|date_format:Y-m-d',
-            'form.courier_id' => 'nullable|integer|exists:users,id',
-            'form.route' => 'required|in:courier,postal',
+            'form.delivery_date' => $terminal ? 'nullable' : 'required|date_format:Y-m-d',
+            'form.courier_id' => $terminal ? 'nullable' : 'nullable|integer|exists:users,id',
+            'form.route' => $terminal ? 'nullable' : 'required|in:courier,postal',
             'form.notes' => 'nullable|string|max:2000',
-            'form.payment_bank' => 'nullable|string|max:120',
+            'form.payment_bank' => $terminal ? 'nullable' : 'nullable|string|max:120',
+            'form.responsible_operator_id' => 'nullable|integer|exists:users,id',
             'itemForms' => 'required|array|max:100',
             'itemForms.*' => 'required|array',
             'itemForms.*.supplier_id' => 'nullable|integer|exists:suppliers,id',
@@ -421,7 +469,26 @@ class Index extends Component
 
             return $values;
         }, $this->itemForms);
-        $delivery = $this->manager()->updateDelivery($this->activeId, $attributes, $items, $user);
+        $attributes = array_filter($attributes, fn ($value, $field) => $field === 'is_regional'
+            || (string) $value !== (string) ($this->editFormSnapshot[$field] ?? null), ARRAY_FILTER_USE_BOTH);
+        if ($terminal) {
+            $attributes = Arr::only($attributes, ['name', 'phone', 'address', 'notes']);
+        }
+        foreach ($items as $itemId => $values) {
+            $items[$itemId] = array_filter($values, fn ($value, $field) => (string) $value !== (string) ($this->editItemsSnapshot[$itemId][$field] ?? null), ARRAY_FILTER_USE_BOTH);
+        }
+        $items = array_filter($items);
+        $delivery = DB::transaction(function () use ($terminal, $attributes, $items, $user): OrderDelivery {
+            $delivery = $attributes === [] && $items === [] ? $this->findDelivery($this->activeId)
+                : ($terminal
+                    ? $this->manager()->editClosedDetails($this->activeId, $attributes, $items, $user, (string) $this->terminalEditVersion)
+                    : $this->manager()->updateDelivery($this->activeId, $attributes, $items, $user));
+            if ($user->isAdmin() && filled($this->form['responsible_operator_id'] ?? null)) {
+                app(OrderResponsibility::class)->assign($delivery->order_id, (int) $this->form['responsible_operator_id'], $user, (string) $this->responsibilityVersion);
+            }
+
+            return $delivery;
+        }, 3);
         if (! $this->allDates) {
             $this->date = $delivery->delivery_date->toDateString();
         }
@@ -556,6 +623,34 @@ class Index extends Component
         }
     }
 
+    public function openCodTransfer(int $id): void
+    {
+        $user = $this->actor();
+        abort_if($this->courierPreview, 403);
+        $delivery = $this->findDelivery($id);
+        abort_unless($delivery->status === OrderDelivery::ACTIVE && ! $delivery->isHeld()
+            && $delivery->canDeliver() && $delivery->isPickedUp()
+            && $delivery->payment === 'cash' && ! $delivery->is_paid && ! $delivery->hasCashReceipt(), 422);
+        $amount = $this->manager()->cashAmountCents($id, $user);
+        $this->open('cod-transfer', $delivery);
+        $this->expectedCashAmount = $amount;
+    }
+
+    public function saveCodTransfer(): void
+    {
+        $user = $this->actor();
+        abort_if($this->courierPreview, 403);
+        abort_unless($this->activeId && $this->modal === 'cod-transfer' && $this->expectedCashAmount !== null, 422);
+        $this->validate([
+            'codTransferBank' => ['required', 'in:'.implode(',', array_keys(OrderDeliveryManager::COD_TRANSFER_BANKS))],
+        ], [
+            'codTransferBank.required' => __('cod_transfer.errors.bank'),
+            'codTransferBank.in' => __('cod_transfer.errors.bank'),
+        ]);
+        $this->manager()->changeCashToTransfer($this->activeId, $user, $this->codTransferBank, $this->expectedCashAmount);
+        $this->saved(__('cod_transfer.pending_review'));
+    }
+
     public function saveAction(): void
     {
         $user = $this->actor();
@@ -625,6 +720,7 @@ class Index extends Component
         $this->modal = 'schedule';
         $this->activeId = null;
         $this->expectedCashAmount = null;
+        $this->codTransferBank = '';
         $this->workingDays = $this->manager()->weekdays();
     }
 
@@ -643,8 +739,11 @@ class Index extends Component
         $this->modal = '';
         $this->activeId = null;
         $this->expectedCashAmount = null;
+        $this->codTransferBank = '';
         $this->correctionVersion = null;
         $this->editRouteAtOpen = null;
+        $this->terminalEditVersion = $this->responsibilityVersion = null;
+        $this->editFormSnapshot = $this->editItemsSnapshot = [];
         $this->resetValidation();
         $this->reset(['form', 'itemForms', 'nativeSkuForms', 'nativeSkuHashes', 'nativeSkuSavedItemId', 'reason', 'newDate', 'correctionTarget']);
     }
@@ -697,6 +796,8 @@ class Index extends Component
             ->orderBy('id')
             ->when($this->allDates, fn (Builder $query) => $query->limit($this->historyLimit))
             ->get();
+        $responsibilities = app(OrderResponsibility::class)->forOrders($deliveries->pluck('order'));
+        $responsibilityOperators = $isOwner ? $operators->map(fn ($name, $id) => (object) ['id' => (int) $id, 'name' => $name])->values() : collect();
         $matchingCount = (int) ($this->status === 'all' ? $counts->sum() : ($counts[$this->status] ?? 0));
         $groups = [];
         foreach ($deliveries as $delivery) {
@@ -733,12 +834,16 @@ class Index extends Component
             }
         }
         $events = $selected && $this->modal === 'history'
-            ? OrderEvent::where('order_id', $selected->order_id)->where('type', 'like', 'delivery_%')->with('user:id,name')->latest('id')->limit(100)->get()
+            ? OrderEvent::where('order_id', $selected->order_id)
+                ->where(fn (Builder $history) => $history->where('type', 'like', 'delivery_%')
+                    ->when($isStaff, fn (Builder $staffHistory) => $staffHistory->orWhere('type', OrderResponsibility::EVENT)))
+                ->with('user:id,name')->latest('id')->limit(100)->get()
             : collect();
         return view('livewire.admin.deliveries.index', [
             'deliveries' => $deliveries, 'groups' => $groups, 'counts' => $counts, 'regionalCount' => $regionalCount,
             'matchingCount' => $matchingCount,
             'cashTotals' => $cashTotals,
+            'codTransferBanks' => array_keys(OrderDeliveryManager::COD_TRANSFER_BANKS),
             'hasMoreHistory' => $this->allDates && $deliveries->count() < $matchingCount,
             'selectedDelivery' => $selected, 'events' => $events,
             'isStaff' => $isStaff, 'isOwner' => $isOwner,
@@ -748,6 +853,7 @@ class Index extends Component
             'suppliers' => $isStaff ? Supplier::orderBy('name')->get(['id', 'name']) : collect(),
             'couriers' => $isStaff ? User::withRole(User::COURIER)->orderBy('name')->get(['id', 'name']) : collect(),
             'operators' => $operators,
+            'responsibilities' => $responsibilities, 'responsibilityOperators' => $responsibilityOperators,
             'methods' => PaymentMethod::withTranslation()->get()->keyBy('code'),
         ])->layout($isStaff ? 'layouts.admin' : 'layouts.courier', [
             'title' => __('delivery.title'), 'courierPreview' => $this->courierPreview,

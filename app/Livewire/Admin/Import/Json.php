@@ -14,6 +14,7 @@ use App\Services\Import\JsonImportSource;
 use App\Services\Import\JsonImportSourceException;
 use App\Services\Import\ProductImporter;
 use App\Services\Import\ProductPayload;
+use App\Services\Import\SupplierFloor;
 use App\Support\Figure;
 use App\Support\Redact;
 use Illuminate\Support\Facades\Gate;
@@ -493,7 +494,7 @@ class Json extends Component
         }
 
         if (! $product) {
-            $this->problem(__('admin.json_in_answer', ['n' => $number]).' '.__('admin.json_refused'));
+            $this->problem(__('admin.json_in_answer', ['n' => $number]).' '.$this->refusal($supplier, $payload));
 
             return;
         }
@@ -643,6 +644,33 @@ class Json extends Component
             images: $payload->images,
             weight: $payload->weight,
         );
+    }
+
+    /*
+     | The importer only says no; the operator needs to know which rule said
+     | it. Checked in the importer's own order, so the first one named is the
+     | one that stopped the product.
+     */
+    protected function refusal(Supplier $supplier, ProductPayload $payload): string
+    {
+        $floor = SupplierFloor::of($supplier);
+        $price = $supplier->markup($payload->costPrice);
+
+        if ($floor > 0 && $price < $floor) {
+            return __('admin.json_refused_floor', ['price' => money($price), 'floor' => money($floor)]);
+        }
+
+        $minCost = (float) ($supplier->config['min_cost'] ?? 0);
+
+        if ($minCost > 0 && $payload->costPrice < $minCost) {
+            return __('admin.json_refused_min_cost', ['cost' => money($payload->costPrice), 'floor' => money($minCost)]);
+        }
+
+        if ($supplier->config['require_image'] ?? config('shop.require_image', false)) {
+            return __('admin.json_refused_photo');
+        }
+
+        return __('admin.json_refused');
     }
 
     /* Each supplier's answers come in its own shape; Alta's is the default

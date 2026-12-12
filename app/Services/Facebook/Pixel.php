@@ -73,7 +73,7 @@ class Pixel
             'content_type' => 'product',
             'content_ids' => [(string) $card['id']],
             'content_name' => $this->nameOf($card),
-            'value' => round((float) ($card['price'] ?? 0)),
+            'value' => round((float) ($card['price'] ?? 0), 2),
             'currency' => 'GEL',
             'contents' => $this->contents([$card + ['qty' => 1]]),
         ]);
@@ -87,7 +87,7 @@ class Pixel
             'content_type' => 'product',
             'content_ids' => [(string) $line['id']],
             'content_name' => $this->nameOf($line),
-            'value' => round((float) ($line['price'] ?? 0) * $qty),
+            'value' => round((float) ($line['price'] ?? 0) * $qty, 2),
             'currency' => 'GEL',
             'contents' => $this->contents([$line + ['qty' => $qty]]),
         ]);
@@ -100,7 +100,7 @@ class Pixel
             'content_ids' => array_map(fn ($l) => (string) $l['id'], $lines),
             'contents' => $this->contents($lines),
             'num_items' => array_sum(array_map(fn ($l) => (int) ($l['qty'] ?? 1), $lines)),
-            'value' => round($value),
+            'value' => round($value, 2),
             'currency' => 'GEL',
         ]);
     }
@@ -111,7 +111,7 @@ class Pixel
             'content_type' => 'product',
             'content_ids' => [(string) $card['id']],
             'content_name' => $this->nameOf($card),
-            'value' => round((float) ($card['price'] ?? 0)),
+            'value' => round((float) ($card['price'] ?? 0), 2),
             'currency' => 'GEL',
         ]);
     }
@@ -166,6 +166,8 @@ class Pixel
             return [];
         }
 
+        $data = app(MetaCurrency::class)->convert($data, $occurredAt);
+
         /* A signed-in customer's address goes too: the form asks only for a
            name and a phone, but the browser half of the same event already
            carries the email, and the server half matched worse without it. */
@@ -218,8 +220,10 @@ class Pixel
     public function pair(string $event, string $prefix, array $customData, array $identity = []): array
     {
         $eventId = self::eventId($prefix);
+        $eventTime = time();
+        $customData = app(MetaCurrency::class)->convert($customData, $eventTime);
 
-        if ($payload = $this->capture($event, $customData, $eventId, $identity)) {
+        if ($payload = $this->capture($event, $customData, $eventId, $identity, $eventTime)) {
             $this->dispatchEvent($event, $payload);
         }
 
@@ -232,7 +236,7 @@ class Pixel
             return false;
         }
 
-        return $this->send('Purchase', $snapshot?->custom_data ?: $this->purchaseData($order), $eventId ?? $snapshot?->event_id, [
+        return $this->send('Purchase', $snapshot?->custom_data ?: app(MetaCurrency::class)->convert($this->purchaseData($order), $order->paid_at->getTimestamp()), $eventId ?? $snapshot?->event_id, [
             'email' => $order->email,
             'phone' => $order->phone,
             'name' => $order->name,
@@ -282,13 +286,15 @@ class Pixel
      | of it is not the customer. The snapshot is what makes the event carry
      | the order's own details, so an order that never had one is given one.
      */
-    public function snapshotForStaffOrder(Order $order): OrderPixelData
+    public function snapshotForStaffOrder(Order $order, string $actionSource = 'other'): OrderPixelData
     {
         return OrderPixelData::firstOrCreate(['order_id' => $order->id], [
             'event_id' => self::eventId('pus'),
             'source_url' => route('order', $order->number),
             'consented' => true,
-            'action_source' => 'phone',
+            'action_source' => in_array($actionSource, ['phone_call', 'chat', 'physical_store', 'other'], true)
+                ? $actionSource
+                : 'other',
             'external_id' => (string) ($order->user_id ?: $order->number),
         ]);
     }
@@ -340,7 +346,7 @@ class Pixel
 
     protected function isSale(Order $order): bool
     {
-        return $order->status !== Order::CANCELLED && ($order->is_paid || $order->status === Order::COMPLETED);
+        return $order->status !== Order::CANCELLED && $order->is_paid && $order->paid_at !== null;
     }
 
     protected function freezePurchase(Order $order, OrderPixelData $snapshot, bool $offline): void
@@ -359,7 +365,7 @@ class Pixel
         $snapshot->forceFill([
             'occurred_at' => $order->paid_at ?? $order->updated_at ?? now(),
             'action_source' => $snapshot->action_source ?: 'website',
-            'custom_data' => $this->purchaseData($order),
+            'custom_data' => app(MetaCurrency::class)->convert($this->purchaseData($order), $order->paid_at->getTimestamp()),
             'user_data' => $this->userData($identity, $snapshot),
         ])->save();
     }
@@ -410,12 +416,13 @@ class Pixel
         array $customData = [],
         ?string $eventId = null,
         array $identity = [],
+        ?int $eventTime = null,
     ): ?array {
         if (! $this->enabled()) {
             return null;
         }
 
-        return $this->payload($event, $customData, $eventId, $identity);
+        return $this->payload($event, $customData, $eventId, $identity, eventTime: $eventTime);
     }
 
     public function deliver(string $event, array $payload): bool
@@ -442,10 +449,11 @@ class Pixel
         ?string $eventId,
         array $identity,
         ?OrderPixelData $snapshot = null,
+        ?int $eventTime = null,
     ): array {
         $payload = [
             'event_name' => $event,
-            'event_time' => $snapshot?->occurred_at?->getTimestamp() ?? time(),
+            'event_time' => $snapshot?->occurred_at?->getTimestamp() ?? $eventTime ?? time(),
             'event_source_url' => $snapshot?->source_url ?? request()->url(),
             'action_source' => $snapshot?->action_source ?: 'website',
             'user_data' => $snapshot?->user_data ?: $this->userData($identity, $snapshot),

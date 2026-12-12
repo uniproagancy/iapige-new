@@ -91,7 +91,8 @@ class PixelPurchase extends Command
 
         return Order::query()
             ->where('status', '!=', Order::CANCELLED)
-            ->where(fn ($q) => $q->where('is_paid', true)->orWhere('status', Order::COMPLETED))
+            ->where('is_paid', true)
+            ->whereNotNull('paid_at')
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('order_pixel_data')
                 ->whereColumn('order_pixel_data.order_id', 'orders.id')
                 ->whereNotNull('sent_at'))
@@ -106,7 +107,7 @@ class PixelPurchase extends Command
             return 'cancelled';
         }
 
-        if (! $order->is_paid && $order->status !== Order::COMPLETED) {
+        if (! $order->is_paid || ! $order->paid_at) {
             return 'not a sale yet: '.$order->status.', unpaid';
         }
 

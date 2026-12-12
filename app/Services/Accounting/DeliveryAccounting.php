@@ -7,6 +7,7 @@ use App\Models\OrderDelivery;
 use App\Models\OrderDeliveryItem;
 use App\Models\PaymentMethod;
 use App\Models\User;
+use App\Services\Orders\OrderResponsibility;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,7 +37,12 @@ class DeliveryAccounting
             $order['courier_cost'] = $deliveryExpense['courier'] ?? null;
             $order['order_other_cost'] = $deliveryExpense['other'] ?? null;
             $order['lines'] = $order['lines']->map(function (array $line) use ($inputs): array {
-                $line['purchase_unit_cost'] = $inputs['items'][$line['item_id']] ?? null;
+                $id = $line['item_id'];
+                $cost = $inputs['items'][$id] ?? null;
+                // A legacy, not-yet-upgraded workbook stores unit costs. Use the
+                // delivery snapshot's quantity for that layout only.
+                $line['purchase_line_cost'] = $cost !== null && ($inputs['item_cost_is_unit'][$id] ?? true)
+                    ? round($cost * (int) $line['qty'], 2) : $cost;
 
                 return $line;
             });
@@ -70,6 +76,7 @@ class DeliveryAccounting
             ->orderBy('delivery_date')
             ->orderBy(OrderDeliveryItem::select('supplier_name')->whereColumn('order_delivery_id', 'order_deliveries.id')->where('is_active', true)->orderBy('supplier_name')->limit(1))
             ->orderBy('id')->get();
+        $responsibilities = $export ? app(OrderResponsibility::class)->forOrders($deliveries->pluck('order')) : [];
         $methods = PaymentMethod::withTranslation()->whereIn('code', $deliveries->pluck('payment')->unique()->all())->get()->keyBy('code');
         $groupsByDate = [];
         $days = [];
@@ -94,10 +101,12 @@ class DeliveryAccounting
                 'payment' => $delivery->payment, 'payment_label' => $this->paymentLabel($delivery, $methods->get($delivery->payment)),
                 'shipping_cents' => $this->cents($delivery->shipping),
                 'total_cents' => $this->cents($delivery->total), 'product_revenue_cents' => $this->cents($delivery->subtotal),
+                'cash_received_cents' => $state === 'delivered' && $delivery->payment === 'cash'
+                    ? $this->cents($delivery->hasCashReceipt() ? $delivery->cash_received_amount : $delivery->total) : 0,
                 'lines' => collect(),
             ];
             if ($export) {
-                $order['operator_name'] = $delivery->order->completedBy?->user?->name;
+                $order['operator_name'] = $responsibilities[$delivery->order_id]['name'] ?? null;
                 $order['picked_up'] = $delivery->isPickedUp();
             }
             foreach ($items as $item) {
@@ -106,6 +115,9 @@ class DeliveryAccounting
                     'order_number' => $order['order_number'], 'delivery_date' => $date, 'status' => $state,
                     'customer_name' => $delivery->name, 'phone' => $delivery->phone,
                     'supplier_name' => $item->supplier_name, 'sku' => $item->sku, 'name' => $item->name,
+                    // Keep the selected supplier's historical reference separate
+                    // from our internal product SKU. Never infer a missing value.
+                    'supplier_sku' => trim((string) $item->supplier_sku),
                     'qty' => $item->qty, 'unit_sale_cents' => $this->cents($item->price), 'sale_cents' => $this->cents($item->sum),
                 ];
                 $order['lines']->push($line);

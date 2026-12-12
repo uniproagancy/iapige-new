@@ -23,6 +23,8 @@ class OrderDeliveryManager
 {
     public const WEEKDAYS_SETTING = 'delivery.weekdays';
 
+    public const COD_TRANSFER_BANKS = ['bog' => 'საქართველოს ბანკი', 'tbc' => 'TBC ბანკი'];
+
     // Orders already completed before the delivery board launched are historical.
     private const DELIVERY_START_DATE = '2026-11-11';
 
@@ -204,6 +206,105 @@ class OrderDeliveryManager
             ->oldest('id')->first(['created_at']);
 
         return $firstCompletion?->created_at?->greaterThanOrEqualTo($start) ?? false;
+    }
+
+    /** A closed record may be corrected without replaying fulfillment or payment logic. */
+    public function terminalEditVersion(OrderDelivery $delivery): string
+    {
+        $order = Order::withTrashed()->findOrFail($delivery->order_id);
+        $items = $delivery->items()->orderBy('id')->get()->map(fn ($item) => $item->getAttributes())->all();
+
+        return hash('sha256', json_encode([$delivery->getAttributes(), $order->getAttributes(), $items], JSON_THROW_ON_ERROR));
+    }
+
+    public function editClosedDetails(int $id, array $attributes, array $itemOverrides, User $actor, string $expectedVersion): OrderDelivery
+    {
+        $actor = $this->closedEditActor($actor);
+        $attributes = $this->deliveryValues(array_intersect_key($attributes, array_flip(['name', 'phone', 'address', 'notes'])));
+
+        return DB::transaction(function () use ($id, $attributes, $itemOverrides, $actor, $expectedVersion): OrderDelivery {
+            [$order, $delivery] = $this->lockPair($id);
+            if ($order->trashed() || ($delivery->isEditable() && $order->status !== Order::CANCELLED)) {
+                $this->closedEditInvalid('unavailable');
+            }
+            $delivery->items()->lockForUpdate()->get();
+            if (! hash_equals($this->terminalEditVersion($delivery), $expectedVersion)) {
+                $this->closedEditInvalid('changed');
+            }
+            $attributes = array_filter($attributes, fn ($value, $field) => (string) $value !== (string) $delivery->{$field}, ARRAY_FILTER_USE_BOTH);
+            $currentItems = $delivery->items()->get()->keyBy('id');
+            foreach ($itemOverrides as $itemId => $values) {
+                if (! is_array($values) || ! $currentItems->has((int) $itemId)) {
+                    $this->invalid('items', 'item_invalid');
+                }
+                $item = $currentItems->get((int) $itemId);
+                $itemOverrides[$itemId] = array_filter(
+                    array_intersect_key($values, array_flip(['supplier_id', 'supplier_name', 'supplier_sku', 'warehouse', 'pickup_address'])),
+                    fn ($value, $field) => (string) $value !== (string) $item->{$field}, ARRAY_FILTER_USE_BOTH
+                );
+            }
+            $itemOverrides = array_filter($itemOverrides);
+            $customer = array_intersect_key($attributes, array_flip(['name', 'phone', 'address']));
+            $order->fill($customer);
+            if ($order->isDirty()) {
+                // Metadata correction must not invoke fulfillment/payment observers.
+                $order->saveQuietly();
+            }
+            $delivery->fill($attributes);
+            if ($delivery->isDirty()) {
+                $delivery->save();
+                $this->event($order, 'delivery_updated', $actor);
+            }
+            $this->updateItems($delivery, $itemOverrides, $order, $actor);
+
+            return $this->fresh($delivery);
+        }, 3);
+    }
+
+    /** Synchronize only canonical metadata explicitly changed by the administrator. */
+    public function refreshClosedOrderDetails(Order $source, User $actor, array $changed): ?OrderDelivery
+    {
+        $actor = $this->closedEditActor($actor);
+        $keys = array_is_list($changed) ? $changed : array_keys($changed);
+        $keys = array_intersect($keys, ['name', 'phone', 'city', 'address', 'comment']);
+        if ($keys === [] || ! $this->isInstalled()) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($source, $actor, $keys): ?OrderDelivery {
+            $order = Order::withTrashed()->whereKey($source->id)->lockForUpdate()->firstOrFail();
+            $delivery = OrderDelivery::where('order_id', $order->id)->lockForUpdate()->first();
+            if (! $delivery || $order->trashed()) {
+                return null;
+            }
+            if ($delivery->isEditable() && $order->status !== Order::CANCELLED) {
+                return null;
+            }
+            foreach ($keys as $field) {
+                $delivery->{$field === 'comment' ? 'customer_comment' : $field} = $order->{$field};
+            }
+            if ($delivery->isDirty()) {
+                $delivery->save();
+                $this->event($order, 'delivery_updated', $actor);
+            }
+
+            return $this->fresh($delivery);
+        }, 3);
+    }
+
+    protected function closedEditActor(User $actor): User
+    {
+        $current = User::find($actor->id);
+        if (! $current?->isAdmin()) {
+            throw new AuthorizationException;
+        }
+
+        return $current;
+    }
+
+    protected function closedEditInvalid(string $key): never
+    {
+        throw ValidationException::withMessages(['delivery' => __('admin_order_edit.'.$key)]);
     }
 
     public function updateDelivery(int $id, array $attributes, array $itemOverrides, User $actor): OrderDelivery
@@ -507,6 +608,58 @@ class OrderDeliveryManager
             $this->cashDeliveryReady($delivery, $order, $actor);
 
             return $this->cashQuoteCents($delivery, $order);
+        }, 3);
+    }
+
+    public function changeCashToTransfer(int $id, User $actor, string $bank, int $expectedAmountCents): OrderDelivery
+    {
+        return DB::transaction(function () use ($id, $actor, $bank, $expectedAmountCents) {
+            [$order, $delivery] = $this->lockPair($id);
+            $this->deliveryActor($delivery, $actor);
+            $this->editable($delivery);
+            if (! $delivery->isPickedUp()) {
+                $this->invalid('delivery', 'pickup_required');
+            }
+            $this->cashDeliveryReady($delivery, $order, $actor);
+            if ($delivery->payment !== 'cash') {
+                $this->invalid('delivery', 'cash_not_available');
+            }
+            if ($order->is_paid || $delivery->is_paid || $order->paid_at !== null || $delivery->paid_at !== null
+                || $order->payment_status === 'paid') {
+                throw ValidationException::withMessages(['delivery' => __('cod_transfer.errors.already_paid')]);
+            }
+            if ($delivery->cash_received_at !== null || $delivery->cash_received_amount !== null || $delivery->cash_received_by !== null) {
+                $this->invalid('delivery', 'cash_already_received');
+            }
+            if (! Schema::hasTable(\App\Models\BankPaymentReview::TABLE)) {
+                throw ValidationException::withMessages(['delivery' => __('cod_transfer.errors.review_unavailable')]);
+            }
+            if (\App\Models\BankPaymentReview::query()->where('order_delivery_id', $delivery->id)->lockForUpdate()->first(['id']) !== null) {
+                throw ValidationException::withMessages(['delivery' => __('cod_transfer.errors.prior_review')]);
+            }
+            if (! isset(self::COD_TRANSFER_BANKS[$bank])) {
+                throw ValidationException::withMessages(['codTransferBank' => __('cod_transfer.errors.bank')]);
+            }
+            if (! PaymentMethod::active()->where('code', 'transfer')->where('is_online', false)->exists()) {
+                throw ValidationException::withMessages(['delivery' => __('cod_transfer.errors.transfer_unavailable')]);
+            }
+            if ($expectedAmountCents < 0 || $this->cashQuoteCents($delivery, $order) !== $expectedAmountCents) {
+                $this->invalid('delivery', 'cash_price_changed');
+            }
+
+            $recordedBank = self::COD_TRANSFER_BANKS[$bank];
+            // Save the locked snapshot first so the ordinary order observer sees
+            // the same new method. The transaction rolls both changes back together.
+            $previousBank = $delivery->payment_bank;
+            $delivery->fill(['payment' => 'transfer', 'payment_bank' => $recordedBank])->save();
+            $order->fill(['payment' => 'transfer', 'payment_bank' => $recordedBank])->save();
+            $this->bankEvent($order, $previousBank, $recordedBank, $actor);
+            $this->event($order, 'delivery_payment_changed', $actor, 'cash', 'transfer',
+                __('cod_transfer.events.changed', ['bank' => $recordedBank, 'amount' => $order->total]));
+
+            // Declaring a transfer is not a payment receipt or a handover.
+            // Existing private bank verification and operator payment actions apply.
+            return $this->fresh($delivery);
         }, 3);
     }
 

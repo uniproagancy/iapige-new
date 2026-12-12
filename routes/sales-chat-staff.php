@@ -34,6 +34,8 @@ Route::prefix('sales-chat')
             ->whereNumber('conversation')->middleware('throttle:30,1')->name('claim');
         Route::post('/{conversation}/called', [StaffController::class, 'markCalled'])
             ->whereNumber('conversation')->middleware('throttle:30,1')->name('called');
+        Route::post('/{conversation}/lead-work', [StaffController::class, 'recordLeadWork'])
+            ->whereNumber('conversation')->middleware('throttle:30,1')->name('lead-work');
         Route::post('/{conversation}/reply', [StaffController::class, 'reply'])
             ->whereNumber('conversation')->middleware('throttle:60,1')->name('reply');
     });

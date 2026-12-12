@@ -45,8 +45,9 @@ class CourierCashReport
             }
 
             $received = $this->cents($delivery->cash_received_amount);
-            $fee = $this->cents($delivery->shipping);
-            $remittance = $received - $fee;
+            // Courier expenses are entered separately, never withheld from cash receipts.
+            $fee = 0;
+            $remittance = $received;
             $items = $delivery->items->isEmpty() ? $delivery->order->items : $delivery->items;
             $rows[] = [
                 'delivery_date' => $delivery->delivery_date->toDateString(),
@@ -75,23 +76,30 @@ class CourierCashReport
     {
         abort_unless($actor->isAdmin(), 403);
 
-        $hasReceipt = 'cash_received_at IS NOT NULL AND cash_received_amount IS NOT NULL';
-        $totals = $this->deliveredCashOrders((clone $deliveries)->visibleTo($actor))
-            ->selectRaw('COUNT(*) AS orders')
-            ->selectRaw("COUNT(*) - COUNT(CASE WHEN {$hasReceipt} THEN 1 END) AS snapshot_orders")
-            ->selectRaw("COALESCE(SUM(ROUND((CASE WHEN {$hasReceipt} THEN cash_received_amount ELSE total END) * 100, 0)), 0) AS amount_cents")
-            ->selectRaw('COALESCE(SUM(ROUND(shipping * 100, 0)), 0) AS fee_cents')
-            ->toBase()->first();
-        $amount = (int) $totals->amount_cents;
-        $fee = (int) $totals->fee_cents;
+        return DB::transaction(function () use ($deliveries, $actor): array {
+            $hasReceipt = 'cash_received_at IS NOT NULL AND cash_received_amount IS NOT NULL';
+            $companyAmount = "((CASE WHEN {$hasReceipt} THEN cash_received_amount ELSE total END) - shipping)";
+            $totals = $this->deliveredCashOrders((clone $deliveries)->visibleTo($actor))
+                ->selectRaw('COUNT(*) AS orders')
+                ->selectRaw("COUNT(*) - COUNT(CASE WHEN {$hasReceipt} THEN 1 END) AS snapshot_orders")
+                ->selectRaw("COALESCE(SUM(CASE WHEN {$companyAmount} > 0 THEN ROUND({$companyAmount} * 100, 0) ELSE 0 END), 0) AS amount_cents")
+                ->toBase()->first();
+            $expected = $this->cashOrders((clone $deliveries)->visibleTo($actor))->ready()
+                ->selectRaw('COUNT(*) AS orders')
+                ->selectRaw('COALESCE(SUM(CASE WHEN total > shipping THEN ROUND((total - shipping) * 100, 0) ELSE 0 END), 0) AS amount_cents')
+                ->toBase()->first();
+            $amount = (int) $totals->amount_cents;
 
-        return [
-            'orders' => (int) $totals->orders,
-            'snapshot_orders' => (int) $totals->snapshot_orders,
-            'received_cents' => $amount,
-            'fee_cents' => $fee,
-            'remittance_cents' => $amount - $fee,
-        ];
+            return [
+                'orders' => (int) $totals->orders,
+                'snapshot_orders' => (int) $totals->snapshot_orders,
+                'received_cents' => $amount,
+                'fee_cents' => 0,
+                'remittance_cents' => $amount,
+                'expected_orders' => (int) $expected->orders,
+                'expected_cents' => (int) $expected->amount_cents,
+            ];
+        });
     }
 
     private function confirmedDeliveries(Builder $query): Builder
@@ -106,8 +114,12 @@ class CourierCashReport
 
     private function deliveredCashOrders(Builder $query): Builder
     {
-        return $query->where('status', OrderDelivery::DELIVERED)
-            ->where('payment', 'cash')
+        return $this->cashOrders($query)->where('status', OrderDelivery::DELIVERED);
+    }
+
+    private function cashOrders(Builder $query): Builder
+    {
+        return $query->where('payment', 'cash')
             ->whereHas('order', fn (Builder $order) => $order
                 ->where('status', Order::COMPLETED)->where('delivery', 'courier'))
             ->when(Schema::hasTable('procurement_postal_orders'), fn (Builder $query) => $query

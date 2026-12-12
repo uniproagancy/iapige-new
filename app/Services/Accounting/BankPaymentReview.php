@@ -11,6 +11,7 @@ use App\Models\OrderEvent;
 use App\Models\PaymentMethod;
 use App\Models\User;
 use App\Services\Delivery\OrderDeliveryManager;
+use App\Services\Orders\OrderResponsibility;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -74,6 +75,7 @@ final class BankPaymentReview
             ->with('order.completedBy.user:id,name')
             ->orderBy('delivery_date')->orderBy('id')->get();
 
+        $responsibilities = app(OrderResponsibility::class)->forOrders($deliveries->pluck('order'));
         $candidates = [];
         foreach ($deliveries as $delivery) {
             $order = $delivery->order;
@@ -123,7 +125,7 @@ final class BankPaymentReview
                 'payment_label' => self::paymentLabel($payment, $methods->get($payment['code']), $locale),
                 'order_number' => (string) $order->number,
                 'customer_name' => (string) $delivery->name,
-                'operator_name' => $order->completedBy?->user?->name,
+                'operator_name' => $responsibilities[$order->id]['name'] ?? null,
                 'amount_cents' => self::cents((string) $order->total),
                 'status' => $state,
                 'comment' => $comment,

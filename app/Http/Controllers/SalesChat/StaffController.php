@@ -4,8 +4,12 @@ namespace App\Http\Controllers\SalesChat;
 
 use App\Models\CallbackRequest;
 use App\Models\SalesChatConversation;
+use App\Models\SalesChatLeadWork;
 use App\Models\SalesChatMessage;
 use App\Services\SalesChat\SalesChatContact;
+use App\Services\SalesChat\LeadWorkflow;
+use App\Models\User;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,6 +20,7 @@ use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 
 class StaffController implements HasMiddleware
@@ -49,11 +54,15 @@ class StaffController implements HasMiddleware
         $history = $request->validate(['history_anchor' => 'nullable|integer|min:1']);
         $historyAnchor = $request->integer('history', 1) > 1 ? ($history['history_anchor'] ?? null) : null;
         $actor = $request->user();
-        $staffId = (int) $actor->getAuthIdentifier();
         $inbox = $this->visibleConversations($leadsOnly);
         $selected = $filters['conversation'] !== null
             ? $this->selectedConversation($inbox)->findOrFail($filters['conversation'])
             : null;
+        $workflow = app(LeadWorkflow::class);
+        if (! $actor->isAdmin() && $selected?->lead && $selected->contact_consent_at && $selected->lead->page === 'sales-chat'
+            && $selected->lead->order_id === null && $workflow->available() && $workflow->canAccess($actor)) {
+            $workflow->markOpened((int) $selected->lead->id, $actor);
+        }
         $messages = $selected?->messages()
             ->with('staffUser:id,name')
             ->when($historyAnchor !== null, fn ($query) => $query->where('id', '<=', $historyAnchor))
@@ -64,7 +73,7 @@ class StaffController implements HasMiddleware
             $messages->appends(['history_anchor' => $messages->first()->id]);
         }
 
-        return view('admin.sales-chat.inbox', $this->queueData($inbox, $staffId, $leadsOnly, $filters) + [
+        return view('admin.sales-chat.inbox', $this->queueData($inbox, $actor, $leadsOnly, $filters, $selected) + [
             'selected' => $selected,
             'messages' => $messages,
             'callablePhone' => $selected ? $this->callablePhone($selected) : null,
@@ -81,7 +90,7 @@ class StaffController implements HasMiddleware
         $selected = $filters['conversation'] !== null
             ? $this->selectedConversation($inbox)->find($filters['conversation'])
             : null;
-        $data = $this->queueData($inbox, (int) $request->user()->getAuthIdentifier(), $leadsOnly, $filters);
+        $data = $this->queueData($inbox, $request->user(), $leadsOnly, $filters, $selected);
 
         return response()->json([
             'html' => view('admin.sales-chat.queue', $data)->render(),
@@ -119,8 +128,9 @@ class StaffController implements HasMiddleware
         ];
     }
 
-    private function queueData(Builder $inbox, int $staffId, bool $leadsOnly, array $filters): array
+    private function queueData(Builder $inbox, User $actor, bool $leadsOnly, array $filters, ?SalesChatConversation $selected = null): array
     {
+        $staffId = (int) $actor->getAuthIdentifier();
         $inboxRoute = $leadsOnly ? 'admin.sales-chat.leads' : 'admin.sales-chat.index';
         $unreadCount = (clone $inbox)->unreadFor()->count();
         $conversations = $inbox->with([
@@ -139,6 +149,26 @@ class StaffController implements HasMiddleware
             ->withPath(route($inboxRoute))
             ->appends(['conversation' => $filters['conversation'], 'filter' => $filters['filter']]);
 
+        // Read only the visible callback IDs; polling never opens or changes a lead.
+        $workRows = collect();
+        $leadWork = null;
+        $workflow = app(LeadWorkflow::class);
+        if ($workflow->available() && $workflow->canAccess($actor)) {
+            $ids = $conversations->getCollection()->filter(fn ($conversation) => $conversation->contact_consent_at !== null)
+                ->pluck('callback_request_id')->filter()->values();
+            if ($selected?->contact_consent_at && $selected->callback_request_id) {
+                $ids->push($selected->callback_request_id);
+                $ids = $ids->unique();
+            }
+            if ($ids->isNotEmpty()) {
+                $workRows = $workflow->query($actor)->whereIn('callback_requests.id', $ids)->get()->keyBy('id');
+            }
+            if ($selected?->lead && $selected->contact_consent_at && $selected->lead->page === 'sales-chat'
+                && $selected->lead->order_id === null) {
+                $leadWork = $workflow->details((int) $selected->lead->id, $actor);
+            }
+        }
+
         return [
             'conversations' => $conversations,
             'selectedId' => $filters['conversation'],
@@ -148,6 +178,8 @@ class StaffController implements HasMiddleware
                 ->where('role', SalesChatMessage::VISITOR)->latest('id')->value('id'),
             'leadsOnly' => $leadsOnly,
             'inboxRoute' => $inboxRoute,
+            'workRows' => $workRows,
+            'leadWork' => $leadWork,
         ];
     }
 
@@ -189,6 +221,9 @@ class StaffController implements HasMiddleware
 
     public function markRead(Request $request, SalesChatConversation $conversation): Response
     {
+        if ($request->user()?->isAdmin()) {
+            return response()->noContent();
+        }
         $validated = $request->validate(['through' => 'required|integer|min:1']);
         $messageId = (int) $validated['through'];
         abort_unless($conversation->messages()->whereKey($messageId)->exists(), 422);
@@ -220,7 +255,11 @@ class StaffController implements HasMiddleware
             abort_if($locked->contact_consent_at === null || $locked->callback_request_id === null, 404);
 
             $lead = $locked->lead()->where('page', 'sales-chat')->lockForUpdate()->firstOrFail();
-            if ($lead->isOpen() && $lead->order_id === null) {
+            $workflow = app(LeadWorkflow::class);
+            $state = $workflow->available()
+                ? SalesChatLeadWork::where('callback_request_id', $lead->id)->lockForUpdate()->first()
+                : null;
+            if ($workflow->canMarkCalled($lead, $state)) {
                 $lead->update([
                     'status' => CallbackRequest::CALLED,
                     'handled_by' => $request->user()->getAuthIdentifier(),
@@ -230,6 +269,35 @@ class StaffController implements HasMiddleware
         }, 3);
 
         return $this->returnToConversation($request, $conversation);
+    }
+
+    public function recordLeadWork(Request $request, SalesChatConversation $conversation): RedirectResponse
+    {
+        $workflow = app(LeadWorkflow::class);
+        $actor = $request->user();
+        abort_unless($workflow->available() && $workflow->canAccess($actor), 404);
+        abort_if($conversation->contact_consent_at === null || $conversation->callback_request_id === null, 404);
+
+        $time = $request->input('lead_due_time');
+        if (is_string($time) && preg_match('/^[0-9]{4}$/D', $time)) {
+            $request->merge(['lead_due_time' => substr($time, 0, 2).':'.substr($time, 2)]);
+        }
+
+        $validated = $request->validate([
+            'lead_status' => ['required', 'string', Rule::in(LeadWorkflow::OUTCOMES)],
+            'lead_note' => 'nullable|string|max:2000',
+            'lead_due_date' => 'nullable|required_if:lead_status,calllater|date_format:Y-m-d',
+            'lead_due_time' => 'nullable|required_if:lead_status,calllater|date_format:H:i',
+            'lead_version' => 'required|integer|min:0',
+        ]);
+        $dueAt = $validated['lead_status'] === 'calllater'
+            ? CarbonImmutable::createFromFormat('!Y-m-d H:i', $validated['lead_due_date'].' '.$validated['lead_due_time'], 'Asia/Tbilisi')
+            : null;
+
+        $workflow->record((int) $conversation->callback_request_id, $actor, $validated['lead_status'],
+            $validated['lead_note'] ?? null, $dueAt, (int) $validated['lead_version']);
+
+        return $this->returnToConversation($request, $conversation)->with('chat_lead_saved', true);
     }
 
     public function reply(Request $request, SalesChatConversation $conversation): RedirectResponse

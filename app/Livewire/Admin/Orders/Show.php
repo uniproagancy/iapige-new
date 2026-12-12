@@ -9,12 +9,14 @@ use App\Models\OrderDelivery;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTransaction;
 use App\Models\QuickPaymentStart;
+use App\Models\User;
 use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Facebook\Pixel;
 use App\Services\OrderFollowup;
 use App\Services\Orders\CashApproval;
 use App\Services\Orders\OrderDeliveryRoute;
 use App\Services\Orders\OrderRestorer;
+use App\Services\Orders\OrderResponsibility;
 use App\Services\Payments\InstallmentBankReply;
 use App\Services\Payments\PaymentCheck;
 use App\Services\Payments\PaymentManager;
@@ -45,6 +47,11 @@ class Show extends Component
 
     public string $followupTime = '';
 
+    public ?int $responsibleAgentId = null;
+
+    #[Locked]
+    public string $responsibilityVersion = '';
+
     #[Locked]
     public bool $mustRecordOutcome = false;
 
@@ -61,6 +68,27 @@ class Show extends Component
         /* The order is corrected where it is read, so the fields are filled
            the moment it opens -- there is no editor to ask for first. */
         $this->fillFromOrder();
+        $this->loadResponsibility();
+    }
+
+    private function loadResponsibility(): void
+    {
+        $responsibility = app(OrderResponsibility::class)->details($this->order);
+        $this->responsibleAgentId = $responsibility['id'];
+        $this->responsibilityVersion = $responsibility['version'];
+    }
+
+    public function saveResponsibleOperator(): void
+    {
+        Gate::authorize('owner');
+        $this->validate(['responsibleAgentId' => ['required', 'integer', 'min:1']], [
+            'responsibleAgentId.required' => __('admin_order_edit.choose_operator'),
+        ]);
+        $this->order = app(OrderResponsibility::class)->assign(
+            $this->order->id, $this->responsibleAgentId, auth()->user(), $this->responsibilityVersion,
+        )->load(['items.product.images', 'events.user', 'user']);
+        $this->loadResponsibility();
+        $this->dispatch('toast', message: __('admin_order_edit.saved'));
     }
 
     /* Record the opener for the current cycle without changing its outcome. */
@@ -68,7 +96,7 @@ class Show extends Component
     {
         $userId = auth()->id();
 
-        if ($userId === null || Gate::denies('admin')) {
+        if ($userId === null || Gate::denies('admin') || User::find($userId)?->isAdmin()) {
             return $order;
         }
 
@@ -89,6 +117,12 @@ class Show extends Component
             'queuePickup' => $this->order->queuePickup(),
             'currentFollowupAt' => $this->order->followupSchedule?->due_at,
             'events' => $this->order->events()->with('user')->latest()->get(),
+            'responsibility' => app(OrderResponsibility::class)->details($this->order),
+            'responsibilityOperators' => auth()->user()?->isAdmin()
+                ? User::query()->where(fn ($q) => $q->withRole(User::OPERATOR)
+                    ->orWhere(fn ($admins) => $admins->withRole(User::ADMIN)))
+                    ->orderBy('name')->get(['id', 'name'])
+                : collect(),
             'payLink' => $this->payLink(),
             'transaction' => $this->order->transactions()->latest('id')->first(),
             'bankReply' => app(InstallmentBankReply::class)->forOrders(collect([$this->order]))[$this->order->id] ?? null,
@@ -290,8 +324,9 @@ class Show extends Component
     {
         $this->statusAtOpen = $this->order->status;
         $isLead = in_array($this->statusAtOpen, Order::LEAD_STATUSES, true);
-        $this->status = $isLead && ! OrderFollowup::isFollowup($this->statusAtOpen) ? '' : $this->statusAtOpen;
-        $this->mustRecordOutcome = $isLead && Gate::allows('admin');
+        $passiveAdmin = User::find(auth()->id())?->isAdmin() === true;
+        $this->status = $passiveAdmin || ($isLead && ! OrderFollowup::isFollowup($this->statusAtOpen)) ? '' : $this->statusAtOpen;
+        $this->mustRecordOutcome = ! $passiveAdmin && $isLead && Gate::allows('admin');
     }
 
     private function callbackDeadline(): ?CarbonImmutable
@@ -380,12 +415,17 @@ class Show extends Component
         $this->followupDate = $this->followupTime = '';
         $this->resetValidation();
         $this->fillFromOrder();
+        $this->loadResponsibility();
 
         $this->dispatch('toast', message: __('order_restore.restored'));
     }
 
     protected function reportSale(): void
     {
+        if (! $this->order->is_paid || ! $this->order->paid_at || $this->order->status === Order::CANCELLED) {
+            return;
+        }
+
         $pixel = app(Pixel::class);
 
         try {

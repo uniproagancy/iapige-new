@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\OrderEvent;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
@@ -60,6 +61,11 @@ class OrderFollowup
     /** Keep the first operator to open this cycle without changing the order status. */
     public function markOpened(Order $order, int $userId): Order
     {
+        // Administrator inspection must not claim an operator's work cycle.
+        if (User::find($userId)?->isAdmin()) {
+            return $order;
+        }
+
         return DB::transaction(function () use ($order, $userId): Order {
             $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
 
@@ -68,7 +74,8 @@ class OrderFollowup
             }
 
             $cycle = $this->latestCycleEvent($locked);
-            $opened = $locked->events()->where('type', self::OPENED)->where('to', $locked->status);
+            $opened = $locked->events()->where('type', self::OPENED)->where('to', $locked->status)
+                ->whereNotIn('user_id', User::withRole(User::ADMIN)->select('id'));
             if ($cycle) {
                 $opened->where('id', '>', $cycle->id);
             }

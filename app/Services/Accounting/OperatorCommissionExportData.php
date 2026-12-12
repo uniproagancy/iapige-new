@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\User;
 use App\Services\Orders\OperatorSalesReport;
+use App\Services\Orders\OrderResponsibility;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +30,7 @@ final class OperatorCommissionExportData
             ->whereNull('orders.deleted_at')
             ->where('orders.status', Order::COMPLETED)
             ->where('orders.is_paid', true)
-            ->whereNotNull('completion.user_id')
+            ->whereRaw(OrderResponsibility::idSql('completion').' IS NOT NULL')
             ->whereNotExists($excludedDeliveries->toBase())
             ->reorder();
 

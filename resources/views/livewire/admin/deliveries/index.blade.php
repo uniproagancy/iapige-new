@@ -218,12 +218,12 @@
 
         @if($isOwner && ($cashTotals ?? null) !== null)
             <section class="db-cash-summary" aria-labelledby="delivery-cash-summary-title" aria-live="polite">
-                <h3 class="h6 mb-0" id="delivery-cash-summary-title">{{ __('courier_cash_filter.delivered', ['count' => $cashTotals['orders']]) }}</h3>
+                <h3 class="h6 mb-0" id="delivery-cash-summary-title">{{ __('courier_cash_filter.summary') }}</h3>
                 <dl class="db-cash-totals">
-                    <div><dt>{{ __('courier_cash_filter.amount') }}</dt><dd>{{ money($cashTotals['received_cents'] / 100, 2) }}</dd></div>
-                    <div><dt>{{ __('courier_cash_filter.fee') }}</dt><dd>{{ money($cashTotals['fee_cents'] / 100, 2) }}</dd></div>
-                    <div><dt>{{ __('courier_cash_filter.remittance') }}</dt><dd class="db-cash-remittance">{{ money($cashTotals['remittance_cents'] / 100, 2) }}</dd></div>
+                    <div><dt>{{ __('courier_cash_filter.expected', ['count' => $cashTotals['expected_orders'] ?? 0]) }}</dt><dd>{{ money(($cashTotals['expected_cents'] ?? 0) / 100, 2) }}</dd></div>
+                    <div><dt>{{ __('courier_cash_filter.delivered', ['count' => $cashTotals['orders']]) }}</dt><dd class="db-cash-remittance">{{ money($cashTotals['received_cents'] / 100, 2) }}</dd></div>
                 </dl>
+                <p class="db-muted small mt-2 mb-0">{{ __('courier_cash_filter.expense_separate') }}</p>
                 @if(($cashTotals['snapshot_orders'] ?? 0) > 0)
                     <p class="db-muted small mt-2 mb-0">{{ __('courier_cash_filter.from_order', ['count' => $cashTotals['snapshot_orders']]) }}</p>
                 @endif
@@ -351,7 +351,7 @@
                             </div>
                             <div class="db-assignees">
                                 <div><span>{{ __('delivery.courier') }}</span>{{ $delivery->courier?->name ?? __('delivery.unassigned_courier') }}</div>
-                                <div><span>{{ __('delivery.operator') }}</span>{{ $delivery->order?->completedBy?->user?->name ?? __('delivery.unassigned') }}</div>
+                                <div><span>{{ __('delivery.operator') }}</span>{{ $responsibilities[$delivery->order_id]['name'] ?? $delivery->order?->completedBy?->user?->name ?? __('delivery.unassigned') }}</div>
                             </div>
                             @if($delivery->customer_comment)
                                 <div class="db-note"><span class="db-muted d-block mb-1">{{ __('delivery.customer_comment') }}</span>{{ $delivery->customer_comment }}</div>
@@ -377,11 +377,20 @@
                             @endif
                         </div>
                         <div class="db-total">
+                            @if($isStaff && $delivery->payment === 'cash')
+                                <span class="db-finance-label">{{ __('courier_cash_filter.company_part') }}</span>
+                                <strong>{{ money(max(0, round((float) $delivery->total - (float) $delivery->shipping, 2)), 2) }}</strong>
+                            @else
                             <span class="db-finance-label">{{ __('delivery.order_total') }}</span>
                             <strong>{{ $delivery->payment === 'cash' ? money($delivery->total, 2) : money($delivery->total) }}</strong>
+                            @endif
                         </div>
                         <div class="db-breakdown">
-                            <span>{{ __('delivery.subtotal') }} <strong>{{ $delivery->payment === 'cash' ? money($delivery->subtotal, 2) : money($delivery->subtotal) }}</strong> + {{ __('delivery.shipping') }} <strong>{{ $delivery->payment === 'cash' ? money($delivery->shipping, 2) : money($delivery->shipping) }}</strong></span>
+                            @if($isStaff && $delivery->payment === 'cash')
+                                <span>{{ __('courier_cash_filter.shipping_part') }} <strong>{{ money($delivery->shipping, 2) }}</strong></span>
+                            @else
+                            <span>{{ $delivery->payment === 'cash' ? __('courier_cash_filter.company_part') : __('delivery.subtotal') }} <strong>{{ $delivery->payment === 'cash' ? money(max(0, round((float) $delivery->total - (float) $delivery->shipping, 2)), 2) : money($delivery->subtotal) }}</strong> + {{ $delivery->payment === 'cash' ? __('courier_cash_filter.shipping_part') : __('delivery.shipping') }} <strong>{{ $delivery->payment === 'cash' ? money($delivery->shipping, 2) : money($delivery->shipping) }}</strong></span>
+                            @endif
                             @if($showCourierFee)
                                 <span class="db-courier-due {{ $courierFee > 0 ? 'text-warning' : 'text-success' }}">{{ __('courier_board_filters.shipping_due') }} <strong>{{ money($courierFee, 2) }}</strong></span>
                             @elseif(!$isStaff || $delivery->requiresCashReceipt())
@@ -432,8 +441,10 @@
                                         {{ __('order_restore.button') }}
                                     </button>
                                 @endif
-                                @if($delivery->isEditable())
+                                @if(($delivery->isEditable() && $delivery->order?->status !== \App\Models\Order::CANCELLED) || ($isOwner && $delivery->order && !$delivery->order->trashed()))
                                     <button type="button" class="btn btn-sm btn-outline-primary" wire:click="openEdit({{ $delivery->id }})">{{ __('delivery.edit') }}</button>
+                                @endif
+                                @if($delivery->isEditable())
                                     @if($delivery->canSuspend())
                                         <button type="button" class="btn btn-sm db-action-held" wire:click="openSuspend({{ $delivery->id }})" wire:loading.attr="disabled" wire:target="openSuspend({{ $delivery->id }})">{{ __('delivery_suspension.suspend') }}</button>
                                     @elseif($delivery->canResume())
@@ -450,7 +461,14 @@
                         @if(!$isHeld && $delivery->canPickUp())
                             <button type="button" class="btn db-primary" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openPickedUp({{ $delivery->id }})" @endif>{{ __('delivery.mark_picked_up') }}</button>
                         @elseif(!$isHeld && $delivery->canDeliver() && $delivery->isPickedUp())
+                            @if($delivery->payment === 'cash' && !$delivery->is_paid && !$delivery->hasCashReceipt())
+                            <div class="db-actions">
+                            @endif
                             <button type="button" class="btn btn-success" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openDelivered({{ $delivery->id }})" @endif>✓ {{ $delivery->requiresCashReceipt() ? __('delivery.cash_delivery') : __('delivery.mark_delivered') }}</button>
+                            @if($delivery->payment === 'cash' && !$delivery->is_paid && !$delivery->hasCashReceipt())
+                                <button type="button" class="btn btn-outline-primary" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openCodTransfer({{ $delivery->id }})" wire:loading.attr="disabled" wire:target="openCodTransfer({{ $delivery->id }})" @endif>{{ __('cod_transfer.button') }}</button>
+                            </div>
+                            @endif
                         @elseif(!$isHeld && $delivery->status === 'delivered' && $delivery->requiresCashReceipt())
                             <button type="button" class="btn db-primary" @if($isPreview) disabled aria-disabled="true" title="{{ __('delivery.courier_preview_title') }}" @else wire:click="openCashReceipt({{ $delivery->id }})" @endif>{{ __('delivery.receive_cash') }}</button>
                         @endif
@@ -486,14 +504,14 @@
                 <div class="modal-content">
                     <div class="modal-header">
                         <div>
-                            <h4 id="delivery-modal-title" class="modal-title">{{ in_array($modal, ['suspend', 'resume'], true) ? __('delivery_suspension.'.$modal.'_title') : __('delivery.'.($modalTitles[$modal] ?? 'title')) }}</h4>
+                            <h4 id="delivery-modal-title" class="modal-title">{{ $modal === 'cod-transfer' ? __('cod_transfer.title') : (in_array($modal, ['suspend', 'resume'], true) ? __('delivery_suspension.'.$modal.'_title') : __('delivery.'.($modalTitles[$modal] ?? 'title'))) }}</h4>
                             @if($selectedDelivery)
                                 <small class="db-muted">{{ $selectedDelivery->order?->number ?? '#'.$selectedDelivery->order_id }} · {{ $selectedDelivery->name }}</small>
                             @endif
                         </div>
                         <button type="button" class="db-close" wire:click="closeModal" aria-label="{{ __('delivery.close') }}">×</button>
                     </div>
-                    <form wire:submit="{{ $modal === 'edit' ? 'saveEdit' : ($modal === 'schedule' ? 'saveSchedule' : ($modal === 'correction' ? 'saveCorrection' : 'saveAction')) }}">
+                    <form wire:submit="{{ $modal === 'cod-transfer' ? 'saveCodTransfer' : ($modal === 'edit' ? 'saveEdit' : ($modal === 'schedule' ? 'saveSchedule' : ($modal === 'correction' ? 'saveCorrection' : 'saveAction'))) }}">
                         <div class="modal-body">
                             @if($errors->any())
                                 <div class="alert alert-danger" role="alert">
@@ -501,8 +519,11 @@
                                     <ul class="mb-0 mt-1">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
                                 </div>
                             @endif
-                            @if($modal === 'edit' && $isStaff && $selectedDelivery)
+                            @if($modal === 'edit' && $isStaff && $selectedDelivery && ($selectedDelivery->isEditable() || $isOwner))
                                 <p class="db-muted">{{ __('delivery.edit_help') }}</p>
+                                @if($terminalEditVersion !== null)
+                                    <p class="db-muted">{{ __('admin_order_edit.terminal_help') }}</p>
+                                @endif
                                 <div class="row g-2">
                                     <div class="col-md-6"><label for="delivery-name">{{ __('delivery.name') }}</label><input id="delivery-name" class="form-control" wire:model="form.name" required maxlength="255"></div>
                                     <div class="col-md-6"><label for="delivery-phone">{{ __('delivery.phone') }}</label><input id="delivery-phone" type="tel" class="form-control" wire:model="form.phone" required maxlength="32"></div>
@@ -511,23 +532,38 @@
                                     <div id="delivery-city-help" class="col-12 db-muted">{{ __('delivery.city_changes_original') }}</div>
                                     <div class="col-md-6">
                                         <label for="delivery-route">{{ __('order_delivery_route.label') }}</label>
-                                        <select id="delivery-route" class="form-select" wire:model="form.route" required>
+                                        <select id="delivery-route" class="form-select" wire:model="form.route" required @disabled($terminalEditVersion !== null)>
                                             <option value="">{{ __('order_delivery_route.choose') }}</option>
                                             <option value="courier">{{ __('order_delivery_route.courier') }}</option>
                                             <option value="postal">{{ __('order_delivery_route.postal') }}</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-6"><label for="edit-delivery-date">{{ __('delivery.date') }}</label><input id="edit-delivery-date" type="date" class="form-control" wire:model="form.delivery_date" required></div>
+                                    <div class="col-md-6"><label for="edit-delivery-date">{{ __('delivery.date') }}</label><input id="edit-delivery-date" type="date" class="form-control" wire:model="form.delivery_date" required @disabled($terminalEditVersion !== null)></div>
                                     <div class="col-md-6">
                                         <label for="delivery-courier">{{ __('delivery.courier') }}</label>
-                                        <select id="delivery-courier" class="form-select" wire:model="form.courier_id">
+                                        <select id="delivery-courier" class="form-select" wire:model="form.courier_id" @disabled($terminalEditVersion !== null)>
                                             <option value="">{{ __('delivery.unassigned_courier') }}</option>
                                             @foreach($couriers as $courier)<option value="{{ $courier->id }}">{{ $courier->name }}</option>@endforeach
                                         </select>
                                     </div>
+                                    @if($isOwner)
+                                        <div class="col-md-6">
+                                            <label for="delivery-responsible-operator">{{ __('admin_order_edit.operator') }}</label>
+                                            <select id="delivery-responsible-operator" class="form-select @error('form.responsible_operator_id') is-invalid @enderror" wire:model="form.responsible_operator_id" aria-describedby="delivery-responsible-operator-help">
+                                                <option value="">{{ __('admin_order_edit.choose_operator') }}</option>
+                                                @foreach($responsibilityOperators as $operator)
+                                                    <option value="{{ $operator->id }}">{{ $operator->name }}</option>
+                                                @endforeach
+                                            </select>
+                                            @error('form.responsible_operator_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                            @error('responsibleAgentId')<small class="text-danger d-block" role="alert">{{ $message }}</small>@enderror
+                                            <small id="delivery-responsible-operator-help" class="db-muted d-block mt-1">{{ __('admin_order_edit.help') }}</small>
+                                            <button type="button" class="btn btn-sm btn-outline-primary mt-1" wire:click="saveResponsibleOperator" wire:loading.attr="disabled" wire:target="saveResponsibleOperator">{{ __('admin_order_edit.save_operator') }}</button>
+                                        </div>
+                                    @endif
                                     <div class="col-12"><label for="delivery-notes">{{ __('delivery.notes') }}</label><textarea id="delivery-notes" class="form-control" wire:model="form.notes" rows="2" maxlength="2000"></textarea></div>
                                     @if($selectedDelivery->payment === 'transfer')
-                                        <div class="col-12"><label for="delivery-bank">{{ __('delivery.payment_bank') }}</label><input id="delivery-bank" class="form-control" wire:model="form.payment_bank" maxlength="120"><small class="db-muted d-block mt-1">{{ __('delivery.payment_bank_help') }}</small></div>
+                                        <div class="col-12"><label for="delivery-bank">{{ __('delivery.payment_bank') }}</label><input id="delivery-bank" class="form-control" wire:model="form.payment_bank" maxlength="120" @disabled($terminalEditVersion !== null)><small class="db-muted d-block mt-1">{{ __('delivery.payment_bank_help') }}</small></div>
                                     @endif
                                 </div>
                                 @foreach($selectedDelivery->items as $item)
@@ -548,11 +584,15 @@
                                             </div>
                                             <div class="col-md-6">
                                                 <label for="supplier-sku-{{ $item->id }}">{{ __('delivery.supplier_sku') }}</label>
+                                                @if($terminalEditVersion !== null)
+                                                <input id="supplier-sku-{{ $item->id }}" class="form-control" value="{{ $nativeSkuForms[$item->id] ?? $item->supplier_sku }}" disabled>
+                                                @else
                                                 <input id="supplier-sku-{{ $item->id }}" class="form-control" wire:model="nativeSkuForms.{{ $item->id }}" maxlength="191" @disabled(empty($nativeSkuHashes[$item->id]))>
                                                 <small class="db-muted d-block mt-50">{{ empty($nativeSkuHashes[$item->id]) ? __('delivery.native_code_save_supplier_first') : __('delivery.native_code_help') }}</small>
                                                 <button type="button" class="btn btn-sm btn-outline-primary mt-50" wire:click="saveNativeSku({{ $item->id }})" wire:loading.attr="disabled" @disabled(empty($nativeSkuHashes[$item->id]))>{{ __('delivery.native_code_save') }}</button>
                                                 @if($nativeSkuSavedItemId === $item->id)<small class="text-success d-block mt-50" role="status">{{ __('delivery.native_code_saved') }}</small>@endif
                                                 @error('nativeSkuForms.'.$item->id)<small class="text-danger d-block" role="alert">{{ $message }}</small>@enderror
+                                                @endif
                                             </div>
                                             <div class="col-md-6"><label for="warehouse-{{ $item->id }}">{{ __('delivery.warehouse') }}</label><input id="warehouse-{{ $item->id }}" class="form-control" wire:model="itemForms.{{ $item->id }}.warehouse" maxlength="255"></div>
                                             <div class="col-12"><label for="pickup-{{ $item->id }}">{{ __('delivery.pickup_address') }}</label><input id="pickup-{{ $item->id }}" class="form-control" wire:model="itemForms.{{ $item->id }}.pickup_address" maxlength="500"></div>
@@ -583,6 +623,7 @@
                                 @forelse($events as $event)
                                     @php
                                         $eventKey = match (true) {
+                                            $event->type === 'responsible_operator' => 'admin_order_edit.operator',
                                             $event->type === 'delivery_suspended' => 'delivery_suspension.event_suspended',
                                             $event->type === 'delivery_resumed' && $event->from === 'suspended' => 'delivery_suspension.event_resumed',
                                             default => 'delivery.event_'.substr($event->type, strlen('delivery_')),
@@ -593,7 +634,7 @@
                                     <div class="db-history-item">
                                         <strong>{{ \Illuminate\Support\Facades\Lang::has($eventKey) ? __($eventKey) : __('delivery.event_changed') }}</strong>
                                         <div class="db-muted mt-1">{{ $event->created_at->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }} · {{ $event->user?->name ?? __('delivery.system') }}</div>
-                                        @if(($event->from || $event->to) && $event->type !== 'delivery_assigned')
+                                        @if(($event->from || $event->to) && !in_array($event->type, ['delivery_assigned', 'responsible_operator'], true))
                                             @php
                                                 $eventValues = ['active' => __('delivery.active'), 'delivered' => __('delivery.delivered'), 'cancelled' => __('delivery.cancelled'), 'ready' => __('delivery.active'), 'held' => __('delivery.held'), 'suspended' => __('delivery.held'), 'picked_up' => __('delivery.picked_up'), 'not_picked_up' => __('delivery.not_picked_up'), 'paid' => __('delivery.paid'), 'unpaid' => __('delivery.unpaid')];
                                             @endphp
@@ -617,6 +658,17 @@
                                         @if($item->pickup_address)<small class="db-muted d-block">{{ __('delivery.pickup_address') }}: {{ $item->pickup_address }}</small>@endif
                                     </div>
                                 @endforeach
+                            @elseif($modal === 'cod-transfer' && $selectedDelivery)
+                                <div class="alert alert-warning" role="alert">{{ __('cod_transfer.verification_required') }}</div>
+                                <label for="cod-transfer-bank">{{ __('cod_transfer.bank') }} <span class="text-danger">*</span></label>
+                                <select id="cod-transfer-bank" class="form-select @error('codTransferBank') is-invalid @enderror" wire:model="codTransferBank" required aria-required="true" aria-describedby="cod-transfer-help">
+                                    <option value="">{{ __('cod_transfer.choose_bank') }}</option>
+                                    @foreach($codTransferBanks as $bank)
+                                        <option value="{{ $bank }}">{{ __('cod_transfer.banks.'.$bank) }}</option>
+                                    @endforeach
+                                </select>
+                                <p id="cod-transfer-help" class="db-muted mt-2">{{ __('cod_transfer.help') }}</p>
+                                <div class="db-total mt-2"><span>{{ __('delivery.order_total') }}</span><strong>{{ money(($expectedCashAmount ?? 0) / 100, 2) }}</strong></div>
                             @elseif(in_array($modal, ['delivered', 'cash-delivered', 'cash-received'], true) && $selectedDelivery)
                                 @if($modal !== 'cash-received')<div class="db-warning mb-2">{{ __('delivery.confirm_delivered_help') }}</div>@endif
                                 @if(in_array($modal, ['cash-delivered', 'cash-received'], true))
@@ -661,15 +713,17 @@
                         <div class="modal-footer">
                             <button type="button" class="btn btn-outline-secondary" wire:click="closeModal">{{ __('delivery.close') }}</button>
                             @if($modal !== 'history')
-                                <button type="submit" class="btn {{ $modal === 'cancel' ? 'btn-danger' : ($modal === 'suspend' ? 'db-action-held' : (in_array($modal, ['delivered', 'cash-delivered', 'cash-received', 'resume'], true) ? 'btn-success' : 'db-primary')) }}" wire:loading.attr="disabled" wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">
-                                    <span wire:loading.remove wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">
-                                        @if(in_array($modal, ['suspend', 'resume'], true))
+                                <button type="submit" class="btn {{ $modal === 'cancel' ? 'btn-danger' : ($modal === 'suspend' ? 'db-action-held' : (in_array($modal, ['delivered', 'cash-delivered', 'cash-received', 'resume'], true) ? 'btn-success' : 'db-primary')) }}" wire:loading.attr="disabled" wire:target="saveEdit,saveAction,saveSchedule,saveCorrection,saveCodTransfer">
+                                    <span wire:loading.remove wire:target="saveEdit,saveAction,saveSchedule,saveCorrection,saveCodTransfer">
+                                        @if($modal === 'cod-transfer')
+                                            {{ __('cod_transfer.submit') }}
+                                        @elseif(in_array($modal, ['suspend', 'resume'], true))
                                             {{ __('delivery_suspension.'.$modal) }}
                                         @else
                                             {{ $modal === 'picked-up' ? __('delivery.confirm_all_picked_up') : ($modal === 'cash-received' ? __('delivery.cash_receipt_only_confirm', ['amount' => money(($expectedCashAmount ?? 0) / 100, 2)]) : ($modal === 'cash-delivered' ? __('delivery.cash_received_confirm', ['amount' => money(($expectedCashAmount ?? 0) / 100, 2)]) : ($modal === 'delivered' ? __('delivery.mark_delivered') : ($modal === 'cancel' ? __('delivery.cancel_delivery') : __('delivery.save'))))) }}
                                         @endif
                                     </span>
-                                    <span wire:loading wire:target="saveEdit,saveAction,saveSchedule,saveCorrection">{{ __('delivery.saving') }}</span>
+                                    <span wire:loading wire:target="saveEdit,saveAction,saveSchedule,saveCorrection,saveCodTransfer">{{ __('delivery.saving') }}</span>
                                 </button>
                             @endif
                         </div>

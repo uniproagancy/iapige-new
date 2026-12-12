@@ -7,14 +7,18 @@ use App\Models\OrderDelivery;
 use App\Models\OrderEvent;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTransaction;
+use App\Models\User;
 use App\Services\Delivery\OrderDeliveryManager;
 use App\Services\Orders\CashApproval;
 use App\Services\Orders\OrderDeliveryRoute;
 use App\Services\Payments\InstallmentBankReply;
 use App\Services\Payments\PaymentCheck;
+use App\Services\SalesChat\LeadWorkflow;
+use App\Services\SalesChat\SalesChatSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -40,6 +44,7 @@ class Index extends Component
 
     public const ARCHIVED = Order::ARCHIVED;
 
+    private const CHAT_LEAD_STATUSES = ['new', 'noanswer', 'calllater'];
     #[Url(as: 'q', except: '')]
     public string $search = '';
 
@@ -73,6 +78,7 @@ class Index extends Component
     {
         if (in_array($property, ['search', 'status', 'payment', 'paid', 'from', 'to', 'sort', 'perPage'], true)) {
             $this->resetPage();
+            $this->resetPage('chatLeadsPage');
             $this->selected = [];
         }
     }
@@ -196,7 +202,66 @@ class Index extends Component
             'approvalCount' => app(CashApproval::class)->waiting(Order::query())->count(),
             'approvalIds' => app(CashApproval::class)->waiting(Order::whereKey($orders->pluck('id')))->pluck('id')->flip(),
             'allCount' => Order::query()->count(),
+            ...$this->chatLeadProjection(),
         ])->layout('layouts.admin', ['title' => __('admin.orders')]);
+    }
+
+    /** A chat callback is an inquiry, not an Order. Never include it in order/payment totals or bulk selection. */
+    protected function chatLeadProjection(): array
+    {
+        $empty = ['chatLeadCounts' => [], 'chatLeads' => null, 'chatLeadsAvailable' => false];
+        $actor = auth()->user();
+        if (! ($actor instanceof User) || ! Gate::allows('admin') || ! class_exists(LeadWorkflow::class) || ! class_exists(SalesChatSettings::class)
+            || ! Route::has('admin.sales-chat.leads') || ! app(SalesChatSettings::class)->enabled()) {
+            return $empty;
+        }
+
+        $workflow = app(LeadWorkflow::class);
+        if (! $workflow->canAccess($actor)) {
+            return $empty;
+        }
+
+        // Count the independently authorized inquiry population, just as the
+        // existing order chips count actual orders independently of search.
+        $allLeads = $workflow->commonQueue($actor)->reorder();
+        $counts = DB::query()->fromSub($allLeads->toBase(), 'chat_queue')
+            ->selectRaw('workflow_status, count(*) as n')->groupBy('workflow_status')
+            ->pluck('n', 'workflow_status')->map(fn ($value) => (int) $value)->all();
+
+        // A lead has no order total or bank/payment settlement. Do not imply it
+        // matches any actual-order payment filter or monetary sorting mode.
+        $rows = null;
+        if ($this->payment === '' && $this->paid === '' && in_array($this->sort, ['new', 'old'], true)
+            && ($this->status === '' || in_array($this->status, self::CHAT_LEAD_STATUSES, true))) {
+            $rows = $workflow->commonQueue($actor, $this->status === '' ? null : $this->status)
+                ->when(trim($this->search) !== '', function (Builder $query): void {
+                    $term = mb_substr(ltrim(trim($this->search), '#'), 0, 100);
+                    $telephone = preg_match('/^[0-9+().\s-]+$/u', $term) === 1;
+                    $digits = (string) preg_replace('/\D/', '', $term);
+                    if (strlen($digits) >= 12 && str_starts_with($digits, '995')) {
+                        $digits = substr($digits, 3);
+                    }
+                    $query->where(function (Builder $search) use ($term, $telephone, $digits): void {
+                        $search->where('callback_requests.name', 'like', '%'.$term.'%')
+                            ->orWhere('callback_requests.product_name', 'like', '%'.$term.'%')
+                            ->orWhere('callback_requests.product_sku', 'like', '%'.$term.'%');
+                        if ($telephone && strlen($digits) >= 3) {
+                            $search->orWhereRaw("replace(replace(replace(replace(replace(callback_requests.phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') like ?", ['%'.$digits.'%']);
+                        }
+                        if (preg_match('/^(?:lead[- ]?)?([1-9][0-9]*)$/iD', $term, $matches) === 1) {
+                            $search->orWhere('callback_requests.id', $matches[1]);
+                        }
+                    });
+                })
+                ->when($this->from !== '', fn (Builder $query) => $query->whereDate('callback_requests.created_at', '>=', $this->from))
+                ->when($this->to !== '', fn (Builder $query) => $query->whereDate('callback_requests.created_at', '<=', $this->to))
+                ->reorder()
+                ->when($this->sort === 'old', fn (Builder $query) => $query->oldest('callback_requests.created_at')->oldest('callback_requests.id'),
+                    fn (Builder $query) => $query->orderByDesc('workflow_queue_at')->orderByDesc('callback_requests.id'))
+                ->paginate(in_array($this->perPage, [25, 50, 100], true) ? $this->perPage : 25, ['*'], 'chatLeadsPage');
+        }
+
+        return ['chatLeadCounts' => $counts, 'chatLeads' => $rows, 'chatLeadsAvailable' => true];
     }
 
     public function statuses(): array
@@ -232,6 +297,7 @@ class Index extends Component
     {
         $this->reset(['search', 'status', 'payment', 'paid', 'from', 'to']);
         $this->resetPage();
+        $this->resetPage('chatLeadsPage');
     }
 
     public function hasFilters(): bool

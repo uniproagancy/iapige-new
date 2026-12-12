@@ -2,9 +2,12 @@
 
 return [
     'cash' => 'Cash',
-    'delivered' => 'Delivered cash orders (:count)',
-    'amount' => 'Cash total',
-    'fee' => 'Courier keeps',
-    'remittance' => 'To transfer',
-    'from_order' => 'The total uses the order amount for :count order(s) without a separate cash receipt.',
+    'summary' => 'Cash order summary',
+    'expected' => 'Company cash to collect (:count)',
+    'delivered' => 'Company cash received (:count)',
+    'amount' => 'Company cash total',
+    'expense_separate' => 'The customer-paid courier fee is excluded from company cash.',
+    'from_order' => 'For :count order(s) without a separate cash receipt, the order amount excluding the courier fee is used.',
+    'company_part' => 'Company amount',
+    'shipping_part' => 'Courier fee — for courier',
 ];

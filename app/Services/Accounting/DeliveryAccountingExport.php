@@ -147,7 +147,7 @@ class DeliveryAccountingExport
         $sheet->getRowDimension(5)->setRowHeight(25);
         $this->headers($sheet, 6, [
             'A' => 'date', 'B' => 'customer', 'C' => 'phone', 'D' => 'product', 'E' => 'quantity', 'F' => 'payment',
-            'G' => 'unit_purchase_short', 'H' => 'base_unit_sale', 'I' => 'courier_short', 'J' => 'address', 'K' => 'status',
+            'G' => 'purchase_total_short', 'H' => 'base_sale_total', 'I' => 'courier_short', 'J' => 'address', 'K' => 'status',
             'L' => 'operator', 'M' => 'realization', 'N' => 'full_cost_short', 'O' => 'profit_before_daily',
             'P' => 'commission', 'Q' => 'supplier', 'R' => 'order_number',
         ], 'R', self::NAVY);
@@ -164,31 +164,46 @@ class DeliveryAccountingExport
         $delivered = $order['status'] === 'delivered';
         $pickedUp = $order['status'] === 'picked_up' || ! empty($order['picked_up']);
         $status = $delivered ? __('accounting.status_delivered') : ($pickedUp ? __('accounting.export.picked_up') : __('accounting.status_active'));
+        $productSku = trim((string) ($line['sku'] ?? ''));
+        $productText = (string) $line['name']."\n".__('delivery.sku').': '
+            .($productSku !== '' ? $productSku : __('delivery.unassigned'));
         $this->date($sheet, 'A'.$row, $order['delivery_date']);
         foreach ([
-            'B' => $order['customer_name'], 'C' => $order['phone'], 'D' => $line['name'],
+            'B' => $order['customer_name'], 'C' => $order['phone'], 'D' => $productText,
             'F' => $order['payment_label'] ?? $code, 'J' => $address, 'K' => $status, 'L' => $order['operator_name'] ?? null,
             'Q' => $line['supplier_name'] ?? $order['supplier_group'], 'R' => $order['order_number'],
         ] as $col => $value) {
             $this->text($sheet, $col.$row, trim((string) $value) !== '' ? (string) $value : '—');
         }
-        $sheet->setCellValueExplicit('E'.$row, (int) $line['qty'], DataType::TYPE_NUMERIC);
-        $sheet->setCellValueExplicit('H'.$row, $line['unit_sale_cents'] / 100, DataType::TYPE_NUMERIC);
-        $this->input($sheet, 'G'.$row, $line['purchase_unit_cost'] ?? null);
+        $qty = (int) $line['qty'];
+        $sheet->setCellValueExplicit('E'.$row, $qty, DataType::TYPE_NUMERIC);
+        $sheet->setCellValueExplicit('H'.$row, $line['unit_sale_cents'] * $qty / 100, DataType::TYPE_NUMERIC);
+        $purchase = array_key_exists('purchase_line_cost', $line) ? $line['purchase_line_cost']
+            : (isset($line['purchase_unit_cost']) ? round($line['purchase_unit_cost'] * $qty, 2) : null);
+        $this->input($sheet, 'G'.$row, $purchase);
         if ($first) {
             $this->input($sheet, 'I'.$row, $order['courier_cost'] ?? null);
             $this->input($sheet, 'U'.$row, $order['order_other_cost'] ?? null);
         }
         $sheet->setCellValueExplicit('V'.$row, (self::INSTALLMENT_PERCENT[$code] ?? 0) / 100, DataType::TYPE_NUMERIC);
         $sheet->setCellValueExplicit('Y'.$row, $first ? 1 : 0, DataType::TYPE_NUMERIC);
-        $this->formula($sheet, 'S'.$row, '=ROUND(H'.$row.'*E'.$row.',2)');
-        $this->formula($sheet, 'T'.$row, '=IF(E'.$row.'=0,0,IF(AND(ISNUMBER(G'.$row.'),G'.$row.'>=0),ROUND(G'.$row.'*E'.$row.',2),""))');
+        $this->formula($sheet, 'S'.$row, '=ROUND(H'.$row.',2)');
+        $this->formula($sheet, 'T'.$row, '=IF(E'.$row.'=0,0,IF(AND(ISNUMBER(G'.$row.'),G'.$row.'>=0),ROUND(G'.$row.',2),""))');
         $this->formula($sheet, 'M'.$row, '=ROUND(S'.$row.'*(1+V'.$row.'),2)');
         $this->formula($sheet, 'P'.$row, '=ROUND(S'.$row.'*2%,2)');
         $this->formula($sheet, 'Z'.$row, '=IF(AND(ISNUMBER(T'.$row.'),'.self::validOptionalCost('I'.$row).','.self::validOptionalCost('U'.$row).'),0,1)');
         $this->formula($sheet, 'N'.$row, '=IF(Z'.$row.'=0,ROUND(SUM(T'.$row.',I'.$row.',U'.$row.',P'.$row.'),2),"")');
         $this->formula($sheet, 'O'.$row, '=IF(ISNUMBER(N'.$row.'),ROUND(M'.$row.'-N'.$row.',2),"")');
-        $this->formula($sheet, 'W'.$row, $code === 'cash' ? '=M'.$row : '=0');
+        // Cash due combines product-only expected cash on ready/picked-up rows
+        // and the existing actual company cash (receipt less shipping) once a
+        // handover completes. No courier fee or bank payment is added here.
+        if ($code === 'cash' && ! $delivered) {
+            $this->formula($sheet, 'W'.$row, '=S'.$row);
+        } else {
+            $cash = $first && $delivered && $code === 'cash'
+                ? max(0, ($order['cash_received_cents'] ?? $order['total_cents']) - $order['shipping_cents']) : 0;
+            $sheet->setCellValueExplicit('W'.$row, $cash / 100, DataType::TYPE_NUMERIC);
+        }
         $this->formula($sheet, 'X'.$row, $delivered ? '=M'.$row : '=0');
         if (isset($line['item_id'])) {
             foreach (['UNIT_COST' => 'G', 'COST' => 'T', 'PROFIT' => 'O'] as $key => $column) {
@@ -205,7 +220,8 @@ class DeliveryAccountingExport
         }
         $sheet->getStyle('A'.$row.':R'.$row)->getAlignment()->setWrapText(true);
         $sheet->getStyle('A'.$row.':R'.$row)->getBorders()->getBottom()->setBorderStyle(Border::BORDER_HAIR)->getColor()->setARGB('FFDCE3EB');
-        $sheet->getRowDimension($row)->setRowHeight(max(31, min(78, 13 * max(2, (int) ceil(mb_strlen($address) / 26), (int) ceil(mb_strlen((string) $line['name']) / 28)))));
+        $productLines = array_sum(array_map(static fn (string $part): int => max(1, (int) ceil(mb_strlen($part) / 28)), explode("\n", $productText)));
+        $sheet->getRowDimension($row)->setRowHeight(max(39, min(104, 13 * max(3, (int) ceil(mb_strlen($address) / 26), $productLines))));
     }
 
     private function writeOrderReferences(Spreadsheet $book, Worksheet $sheet, string $id, int $first, int $last): void

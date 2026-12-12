@@ -28,6 +28,7 @@
         'new' => 'primary', 'viewed' => 'warning',
         'completed' => 'success', 'cancelled' => 'secondary',
     ];
+    $isPassiveAdmin = auth()->user()?->isAdmin() ?? false;
 
     $initials = collect(preg_split('/\s+/', trim((string) $order->name)))
         ->filter()
@@ -40,6 +41,7 @@
 @endphp
 
 <div x-data="{
+        enforceOutcome: @js(!$isPassiveAdmin),
         addressNavigationPending: false,
         addressNavigationBypass: false,
         outcomeNavigationBlocked: false,
@@ -65,7 +67,7 @@
                 }
                 return;
             }
-            if (!$wire.mustRecordOutcome) return;
+            if (!this.enforceOutcome || !$wire.mustRecordOutcome) return;
 
             // Stop Livewire's history listener before it swaps the order or its cached entry.
             event.stopImmediatePropagation();
@@ -91,7 +93,7 @@
             window.history.forward();
         },
         async leaveWithAddress(event) {
-            if ($wire.mustRecordOutcome) {
+            if (this.enforceOutcome && $wire.mustRecordOutcome) {
                 event.preventDefault();
                 this.showOutcomeWarning();
                 return;
@@ -117,7 +119,7 @@
     }"
     x-on:livewire:navigate.document="leaveWithAddress($event)"
     x-on:popstate.window.capture="restoreOutcomePage($event)"
-    x-on:beforeunload.window="if ($wire.mustRecordOutcome || ($wire.delivery === 'courier' && $wire.address !== $wire.savedAddress)) { $event.preventDefault(); $event.returnValue = ''; }">
+    x-on:beforeunload.window="if ((enforceOutcome && $wire.mustRecordOutcome) || ($wire.delivery === 'courier' && $wire.address !== $wire.savedAddress)) { $event.preventDefault(); $event.returnValue = ''; }">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-2">
         <div class="d-flex align-items-center gap-1">
             <a class="btn btn-sm btn-icon btn-outline-secondary"
@@ -129,7 +131,7 @@
             <h4 class="mb-0">#{{ $order->number }}</h4>
 
             <span class="badge rounded-pill badge-light-{{ $tone[$order->status] ?? 'secondary' }}">
-                {{ $order->status === 'viewed' ? __('order_lead.result_required') : ($statuses[$order->status] ?? $order->status) }}
+                {{ $order->status === 'viewed' && !$isPassiveAdmin ? __('order_lead.result_required') : ($statuses[$order->status] ?? $order->status) }}
             </span>
             @if ($queuePickup?->user)
                 <small class="text-muted">{{ __('order_lead.opened') }} {{ $queuePickup->user->name }} · {{ $queuePickup->created_at->format('d.m H:i') }}</small>
@@ -152,9 +154,9 @@
                 </span>
             @endif
 
-            @if ($order->completedBy)
+            @if (($responsibility['id'] ?? null) || $order->completedBy)
                 <span class="badge rounded-pill badge-light-info">
-                    {{ __('delivery.operator') }}: {{ $order->completedBy->user?->name ?? __('delivery.unassigned') }}
+                    {{ __('delivery.operator') }}: {{ $responsibility['name'] ?? $order->completedBy?->user?->name ?? __('delivery.unassigned') }}
                 </span>
             @endif
         </div>
@@ -200,10 +202,10 @@
         </div>
     </div>
 
-    @unless ($this->editable())
+    @if (!$this->editable() || $order->status === \App\Models\Order::CANCELLED)
         <div class="alert alert-secondary">
             <div class="alert-body d-flex flex-wrap justify-content-between align-items-center gap-1">
-                <span>{!! $icon('warn') !!}{{ __('order_restore.help') }}</span>
+                <span>{!! $icon('warn') !!}{{ __($this->editable() ? 'admin_order_edit.terminal_help' : ($order->status === \App\Models\Order::CANCELLED ? 'order_restore.help' : 'admin_order_edit.closed_help')) }}</span>
                 @if (auth()->user()?->isStaff() && $order->status === \App\Models\Order::CANCELLED)
                     <button type="button" class="btn btn-success" wire:click="restoreOrder"
                             wire:loading.attr="disabled" wire:target="restoreOrder">
@@ -212,7 +214,9 @@
                 @endif
             </div>
         </div>
-    @endunless
+    @elseif (!$this->financialDetailsEditable())
+        <div class="alert alert-secondary"><div class="alert-body">{{ __('admin_order_edit.terminal_help') }}</div></div>
+    @endif
 
     @if ($order->is_paid)
         <div class="alert alert-warning">
@@ -239,7 +243,7 @@
                     <label class="form-label" for="findProduct">{{ __('admin.order_find_product') }}</label>
                     <input type="search" id="findProduct" class="form-control"
                            wire:model.live.debounce.400ms="productSearch"
-                           placeholder="{{ __('admin.order_find_product') }}">
+                           placeholder="{{ __('admin.order_find_product') }}" @disabled(! $this->financialDetailsEditable())>
 
                     @if ($found->isNotEmpty())
                         <div class="list-group mt-1">
@@ -247,7 +251,7 @@
                                 <button type="button"
                                         class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
                                         wire:key="found-{{ $product->id }}"
-                                        wire:click="add({{ $product->id }})">
+                                        wire:click="add({{ $product->id }})" @disabled(! $this->financialDetailsEditable())>
                                     <span>
                                         <b>{{ trim(($product->brand?->name ?? '').' '.$product->name) }}</b>
                                         <small class="text-muted ms-50">#{{ $product->id }} · {{ $product->sku }}</small>
@@ -337,10 +341,10 @@
                                     <td class="text-center">
                                         <div class="btn-group btn-group-sm" role="group">
                                             <button type="button" class="btn btn-outline-secondary"
-                                                    wire:click="decrement({{ $line['id'] }})">{!! $icon('minus') !!}</button>
+                                                    wire:click="decrement({{ $line['id'] }})" @disabled(! $this->financialDetailsEditable())>{!! $icon('minus') !!}</button>
                                             <span class="btn btn-outline-secondary disabled">{{ $line['qty'] }}</span>
                                             <button type="button" class="btn btn-outline-secondary"
-                                                    wire:click="increment({{ $line['id'] }})">{!! $icon('plus') !!}</button>
+                                                    wire:click="increment({{ $line['id'] }})" @disabled(! $this->financialDetailsEditable())>{!! $icon('plus') !!}</button>
                                         </div>
                                     </td>
 
@@ -348,7 +352,7 @@
 
                                     <td class="text-end">
                                         <button type="button" class="btn btn-sm btn-icon btn-outline-danger"
-                                                wire:click="remove({{ $line['id'] }})">{!! $icon('trash') !!}</button>
+                                                wire:click="remove({{ $line['id'] }})" @disabled(! $this->financialDetailsEditable())>{!! $icon('trash') !!}</button>
                                     </td>
                                 </tr>
                             @empty
@@ -374,7 +378,7 @@
                                 <td colspan="3" class="text-end text-muted">
                                     {{ __('checkout.shipping') }}
                                     <button type="button" class="btn btn-sm btn-link p-0 ms-50"
-                                            wire:click="recalculateShipping"
+                                            wire:click="recalculateShipping" @disabled(! $this->financialDetailsEditable())
                                             title="{{ __('admin.order_recalculate_shipping') }}">{!! $icon('sync') !!}</button>
                                 </td>
                                 <td class="text-end">{{ $shipping > 0 ? money($shipping) : __('checkout.free') }}</td>
@@ -448,6 +452,32 @@
 
         <div class="col-lg-4">
 
+            @if (auth()->user()?->isAdmin())
+                <div class="card" id="order-responsible-operator">
+                    <div class="card-header">
+                        <h4 class="card-title mb-0">{{ __('admin_order_edit.operator') }}</h4>
+                    </div>
+                    <div class="card-body">
+                        <label class="form-label" for="orderResponsibleOperator">{{ __('admin_order_edit.choose_operator') }}</label>
+                        <select id="orderResponsibleOperator"
+                                class="form-select @error('responsibleAgentId') is-invalid @enderror"
+                                wire:model="responsibleAgentId" aria-describedby="orderResponsibleOperatorHelp">
+                            <option value="">{{ __('admin_order_edit.choose_operator') }}</option>
+                            @foreach ($responsibilityOperators as $operator)
+                                <option value="{{ $operator->id }}">{{ $operator->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('responsibleAgentId') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        @error('responsibility') <div class="text-danger small mt-50" role="alert">{{ $message }}</div> @enderror
+                        <small id="orderResponsibleOperatorHelp" class="d-block text-muted mt-50">{{ __('admin_order_edit.help') }}</small>
+                        <button type="button" class="btn btn-outline-primary w-100 mt-1"
+                                wire:click="saveResponsibleOperator" wire:loading.attr="disabled" wire:target="saveResponsibleOperator">
+                            {{ __('admin_order_edit.save_operator') }}
+                        </button>
+                    </div>
+                </div>
+            @endif
+
             <div class="card">
                 <div class="card-header">
                     <h4 class="card-title mb-0">{{ __('admin.status') }}</h4>
@@ -481,15 +511,15 @@
                     @endif
 
                     <div id="order-outcome-warning" class="alert alert-warning p-1 mb-1"
-                         role="alert" aria-live="assertive" x-show="outcomeNavigationBlocked && $wire.mustRecordOutcome" style="display:none">
+                         role="alert" aria-live="assertive" x-show="enforceOutcome && outcomeNavigationBlocked && $wire.mustRecordOutcome" style="display:none">
                         {{ __('order_lead.record_status_to_leave') }}
                     </div>
                     <fieldset id="orderOutcome" x-ref="outcomeSelect" tabindex="-1"
                               class="mb-1" role="radiogroup" aria-labelledby="orderOutcomeLegend"
-                              x-bind:aria-describedby="outcomeNavigationBlocked && $wire.mustRecordOutcome ? 'order-outcome-warning' : null"
-                              aria-required="true" @disabled($order->status === \App\Models\Order::CANCELLED)>
+                              x-bind:aria-describedby="enforceOutcome && outcomeNavigationBlocked && $wire.mustRecordOutcome ? 'order-outcome-warning' : null"
+                              aria-required="{{ $isPassiveAdmin ? 'false' : 'true' }}" @disabled($order->status === \App\Models\Order::CANCELLED)>
                         <legend id="orderOutcomeLegend" class="form-label float-none w-auto mb-50">
-                            {{ __('order_lead.record_outcome') }}
+                            {{ __($isPassiveAdmin ? 'admin.status' : 'order_lead.record_outcome') }}
                         </legend>
                         <div class="row g-1">
                             @foreach ($outcomeStatuses as $value => $label)
@@ -500,7 +530,7 @@
                                            style="cursor:pointer">
                                         <input id="orderOutcome-{{ $value }}" type="radio" name="orderOutcome"
                                                class="form-check-input mt-25 flex-shrink-0" value="{{ $value }}"
-                                               wire:model.live="status" @checked($status === $value) required>
+                                               wire:model.live="status" @checked($status === $value) @required(!$isPassiveAdmin)>
                                         <span>{{ $label }}</span>
                                     </label>
                                 </div>
@@ -638,7 +668,7 @@
                 <div class="card-body">
                     <label class="form-label" for="orderPayment">{{ __('admin.payment') }}</label>
                     <select id="orderPayment" class="form-select @error('payment') is-invalid @enderror"
-                            wire:model.live="payment">
+                            wire:model.live="payment" @disabled(! $this->paymentEditable())>
                         @foreach ($methods as $method)
                             <option value="{{ $method->code }}" @disabled(! ($fits[$method->code] ?? true))>
                                 {{ $method->name }}
@@ -648,6 +678,7 @@
                     </select>
                     @error('payment') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     @if($payment === 'transfer')
+                        <fieldset class="border-0 p-0 m-0" @disabled(! $this->paymentEditable() && ! ($order->payment === 'transfer' && ! $order->is_paid && $order->status !== \App\Models\Order::CANCELLED))>
                         <label class="form-label mt-1" for="orderPaymentBank">{{ __('delivery.payment_bank') }}</label>
                         @include('livewire.admin.orders.partials.payment-bank-select', [
                             'bankInputId' => 'orderPaymentBank',
@@ -655,6 +686,7 @@
                         ])
                         @error('paymentBank') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         <small class="d-block text-muted mt-50">{{ __('delivery.transfer_bank_completion_help') }}</small>
+                        </fieldset>
                     @endif
 
                     {{-- A payment already sitting at the bank holds the order: a
@@ -760,7 +792,7 @@
 
                     <label class="form-label" for="orderName">{{ __('checkout.name') }}</label>
                     <input type="text" id="orderName" class="form-control @error('name') is-invalid @enderror"
-                           wire:model="name">
+                           wire:model="name" @disabled(! $this->editable())>
                     @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
 
                     <label class="form-label mt-1" for="orderPhone">{{ __('checkout.phone') }}</label>
@@ -768,7 +800,7 @@
                          being typed into the field beside it --}}
                     <div class="input-group">
                         <input type="text" id="orderPhone" class="form-control @error('phone') is-invalid @enderror"
-                               wire:model="phone">
+                               wire:model="phone" @disabled(! $this->editable())>
                         <a class="btn btn-outline-primary" href="{{ \App\Support\Phone::link($order->phone) }}"
                            title="{{ $order->phone }}">{!! $icon('phone') !!}</a>
                     </div>
@@ -777,7 +809,7 @@
                     <label class="form-label mt-1" for="orderEmail">{{ __('checkout.email') }}</label>
                     <div class="input-group">
                         <input type="email" id="orderEmail" class="form-control @error('email') is-invalid @enderror"
-                               wire:model="email">
+                               wire:model="email" @disabled(! $this->editable())>
                         @if ($order->email)
                             <a class="btn btn-outline-secondary" href="mailto:{{ $order->email }}">{!! $icon('mail') !!}</a>
                         @endif
@@ -786,7 +818,7 @@
                 </div>
             </div>
 
-            @if ($order->status === \App\Models\Order::COMPLETED || ! $this->editable())
+            @if (in_array($order->status, [\App\Models\Order::COMPLETED, \App\Models\Order::CANCELLED], true) || ! $this->editable())
                 <div class="card">
                     <div class="card-header">
                         <h4 class="card-title mb-0">{{ __('admin.delivery') }}</h4>
@@ -810,7 +842,7 @@
                         <input type="number" step="0.01" min="0" id="orderShipping"
                                class="form-control @error('shippingOverride') is-invalid @enderror"
                                placeholder="{{ __('admin.order_shipping_auto') }}"
-                               wire:model.live.debounce.600ms="shippingOverride" @disabled(! $this->editable())>
+                               wire:model.live.debounce.600ms="shippingOverride" @disabled(! $this->financialDetailsEditable())>
                         @error('shippingOverride') <div class="invalid-feedback">{{ $message }}</div> @enderror
 
                         <label class="form-label mt-1" for="orderComment">{{ __('checkout.comment') }}</label>

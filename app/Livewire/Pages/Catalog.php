@@ -21,6 +21,9 @@ class Catalog extends Component
     #[Url(as: 'sort', except: 'popular')]
     public string $sort = 'popular';
 
+    #[Url(as: 'min', except: null)]
+    public ?int $min = null;
+
     #[Url(as: 'max', except: null)]
     public ?int $max = null;
 
@@ -38,7 +41,7 @@ class Catalog extends Component
     {
         if ($slug === null) {
 
-            if (! $this->picked && $this->max === null && trim($this->q) === '') {
+            if (! $this->picked && ! $this->priced() && trim($this->q) === '') {
                 return;
             }
         } else {
@@ -81,7 +84,7 @@ class Catalog extends Component
 
     public function clear(): void
     {
-        $this->reset(['sub', 'max', 'picked']);
+        $this->reset(['sub', 'min', 'max', 'picked']);
         $this->resetPaging();
     }
 
@@ -95,9 +98,34 @@ class Catalog extends Component
         $this->resetPaging();
     }
 
+    public function updatedMin(): void
+    {
+        $this->settlePrices();
+        $this->resetPaging();
+    }
+
     public function updatedMax(): void
     {
+        $this->settlePrices();
         $this->resetPaging();
+    }
+
+    protected function priced(): bool
+    {
+        return $this->min !== null || $this->max !== null;
+    }
+
+    /* The bounds are typed by hand now, so they arrive as anything: a
+       negative or zero bound means "no bound", and "from 900 to 300" is read
+       as the range the shopper obviously meant rather than an empty page. */
+    protected function settlePrices(): void
+    {
+        $this->min = $this->min !== null && $this->min > 0 ? $this->min : null;
+        $this->max = $this->max !== null && $this->max > 0 ? $this->max : null;
+
+        if ($this->min !== null && $this->max !== null && $this->min > $this->max) {
+            [$this->min, $this->max] = [$this->max, $this->min];
+        }
     }
 
     protected function resetPaging(): void
@@ -109,7 +137,7 @@ class Catalog extends Component
     {
         return collect($this->picked)->flatten()->count()
             + ($this->sub ? 1 : 0)
-            + ($this->max !== null ? 1 : 0);
+            + ($this->priced() ? 1 : 0);
     }
 
     protected ?Category $resolved = null;
@@ -127,6 +155,10 @@ class Catalog extends Component
             $query->where('category_id', $this->sub);
         } elseif ($this->categoryId) {
             $query->whereIn('category_id', $this->category()->descendantAndSelfIds());
+        }
+
+        if ($this->min !== null) {
+            $query->where('price', '>=', $this->min);
         }
 
         if ($this->max !== null) {
@@ -356,7 +388,7 @@ class Catalog extends Component
 
     public function render()
     {
-        $filtering = $this->categoryId !== null || $this->picked || $this->max !== null || trim($this->q) !== '';
+        $filtering = $this->categoryId !== null || $this->picked || $this->priced() || trim($this->q) !== '';
 
         $data = $filtering ? $this->listingData() : ['categories' => CatalogData::index()];
 
@@ -385,7 +417,7 @@ class Catalog extends Component
 
     protected function seo(array $data): array
     {
-        $narrowed = $this->picked || $this->max !== null || $this->sub !== null
+        $narrowed = $this->picked || $this->priced() || $this->sub !== null
             || $this->sort !== 'popular' || trim($this->q) !== '';
         $category = $this->categoryId ? $this->category() : null;
 
@@ -451,13 +483,13 @@ class Catalog extends Component
 
         /* The slider spans what was found, not what is under the cap already
            set on it -- or it could only ever be pulled lower. */
-        $cap = $this->max;
-        $this->max = null;
+        [$floor, $cap] = [$this->min, $this->max];
+        [$this->min, $this->max] = [null, null];
 
         try {
             $range = $this->query()->reorder()->toBase()->selectRaw('min(price) as low, max(price) as high')->first();
         } finally {
-            $this->max = $cap;
+            [$this->min, $this->max] = [$floor, $cap];
         }
 
         $low = (int) (floor(((float) ($range->low ?? 0)) / 100) * 100);

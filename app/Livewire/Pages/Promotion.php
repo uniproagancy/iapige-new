@@ -40,7 +40,7 @@ class Promotion extends Catalog
     public function chooseCategory(?int $id): void
     {
         $this->categoryId = $this->categoryId === $id ? null : $id;
-        $this->reset(['sub', 'picked', 'max']);
+        $this->reset(['sub', 'picked', 'min', 'max']);
         $this->resetPaging();
         $this->dispatch('listing-changed');
     }

@@ -112,6 +112,11 @@ button.subcard{font:inherit;color:inherit;cursor:pointer;width:100%}
 .price-box{flex:1;padding:11px 14px;border:1px solid var(--line);border-radius:var(--r-sm);display:flex;flex-direction:column;gap:2px}
 .price-box span{font-size:10px;color:#A3A8AD}
 .price-box b{font-size:14px;font-weight:600;color:var(--ink)}
+label.price-box{cursor:text}
+label.price-box:focus-within{border-color:var(--ink)}
+.price-box input{width:100%;min-width:0;border:0;padding:0;background:none;font:inherit;font-size:14px;font-weight:600;color:var(--ink);outline:none;-moz-appearance:textfield;appearance:textfield}
+.price-box input::placeholder{color:#A3A8AD;font-weight:500}
+.price-box input::-webkit-outer-spin-button,.price-box input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .price-range{width:100%;accent-color:var(--red-bright)}
 .filters__apply{display:none}
 

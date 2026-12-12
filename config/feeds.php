@@ -8,7 +8,7 @@ return [
         'currency' => 'GEL',
         'locale' => 'ka',
 
-        'cache_ttl' => 86400,
+        'cache_ttl' => 300,
         'path' => 'feeds/facebook.xml',
 
         'min_price' => (float) env('FEED_MIN_PRICE', 70),

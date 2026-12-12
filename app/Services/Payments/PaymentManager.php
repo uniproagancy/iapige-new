@@ -176,8 +176,18 @@ class PaymentManager
         return ! isset($query['expires']) || (int) $query['expires'] > time();
     }
 
+    public static function informationalOnly(string $driver): bool
+    {
+        return in_array($driver, ['credo-installment', 'credo-split'], true);
+    }
+
     public function settle(PaymentTransaction $transaction, bool $paid): void
     {
+        // A Credo status lookup is not the operator's payment confirmation.
+        if (self::informationalOnly($transaction->driver)) {
+            return;
+        }
+
         $order = $transaction->order;
 
         if (! $order) {

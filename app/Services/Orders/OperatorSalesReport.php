@@ -8,6 +8,7 @@ use App\Models\OrderEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 
@@ -44,7 +45,8 @@ class OperatorSalesReport
         $conditions = $this->conditions();
         $amounts = $this->amounts();
         $query = $this->baseQuery($from, $to, $customer)
-            ->select('completion.user_id as operator_id', 'completer.name as operator_name')
+            ->select('completer.name as operator_name')
+            ->selectRaw(OrderResponsibility::idSql('completion').' AS operator_id')
             ->selectRaw('COUNT(*) AS orders_count');
 
         foreach ([
@@ -70,8 +72,8 @@ class OperatorSalesReport
             $query->selectRaw('SUM(CASE WHEN '.$condition.' THEN '.$amount.' ELSE 0 END) AS '.$field);
         }
 
-        return $query->groupBy('completion.user_id', 'completer.name')
-            ->orderBy('completer.name')->orderBy('completion.user_id')->get()
+        return $query->groupByRaw(OrderResponsibility::idSql('completion'))->groupBy('completer.name')
+            ->orderBy('completer.name')->orderByRaw(OrderResponsibility::idSql('completion'))->get()
             ->map(function ($row) {
                 // Use plain report rows rather than exposing partially hydrated Order models.
                 $result = (object) $row->getAttributes();
@@ -106,10 +108,11 @@ class OperatorSalesReport
 
         return $this->baseQuery($from, $to, $customer)
             ->when($operatorId !== null, fn (Builder $query) => $operatorId === 0
-                ? $query->whereNull('completion.user_id')
-                : $query->where('completion.user_id', $operatorId))
+                ? $query->whereRaw(OrderResponsibility::idSql('completion').' IS NULL')
+                : $query->whereRaw(OrderResponsibility::idSql('completion').' = ?', [$operatorId]))
             ->select('orders.*', 'completion.id as completion_event_id', 'completion.created_at as completed_at',
-                'completion.user_id as completed_by_id', 'completer.name as completed_by_name')
+                'completer.name as completed_by_name')
+            ->selectRaw(OrderResponsibility::idSql('completion').' AS completed_by_id')
             ->selectRaw('CASE WHEN '.$conditions['cancelled'].' THEN 1 ELSE 0 END AS is_cancelled')
             ->selectRaw('CASE WHEN '.$conditions['inactive'].' THEN 1 ELSE 0 END AS is_inactive')
             ->selectRaw('CASE WHEN '.$conditions['suspended'].' THEN 1 ELSE 0 END AS is_delivery_suspended')
@@ -128,7 +131,7 @@ class OperatorSalesReport
         $query = Order::withTrashed()
             ->joinSub($latest, 'last_completion', fn ($join) => $join->on('orders.id', '=', 'last_completion.order_id'))
             ->join('order_events as completion', 'completion.id', '=', 'last_completion.event_id')
-            ->leftJoin('users as completer', 'completer.id', '=', 'completion.user_id')
+            ->leftJoin('users as completer', 'completer.id', '=', DB::raw(OrderResponsibility::idSql('completion')))
             ->where('completion.created_at', '>=', $start)->where('completion.created_at', '<', $end);
 
         // A status change alone is not proof that a cancelled order was ready for handover.
@@ -203,7 +206,7 @@ class OperatorSalesReport
         // Suspension is an operational hold, not a change to order completion,
         // payment, or attribution. Only an active manual suspension temporarily
         // removes the order from recognized sales and commission; the original
-        // completion event will still determine its operator and period after
+        // completion event still determines the period; the audited responsible operator applies after
         // restoration. A subsequently cancelled/deleted order is still treated
         // by the existing permanent cancellation rules, even if hold history
         // is retained on its delivery record.
@@ -222,7 +225,7 @@ class OperatorSalesReport
             'cancelled' => $cancelled,
             'cancelled_paid' => '(orders.is_paid = 1 AND '.$cancelled.')',
             'net_paid' => '(orders.is_paid = 1 AND '.$completed.')',
-            'commissionable' => '(completion.user_id IS NOT NULL AND orders.is_paid = 1 AND '.$completed.')',
+            'commissionable' => '('.OrderResponsibility::idSql('completion').' IS NOT NULL AND orders.is_paid = 1 AND '.$completed.')',
             'unpaid' => '(orders.is_paid = 0 AND '.$completed.')',
             'inactive' => $inactive,
             'suspended' => "(orders.deleted_at IS NULL AND orders.status <> '".Order::CANCELLED."' AND ".$suspended.")",

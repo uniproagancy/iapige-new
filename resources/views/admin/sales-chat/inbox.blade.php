@@ -18,6 +18,9 @@
     @if ($errors->any())
         <div class="alert alert-danger p-1" role="alert">{{ $errors->first() }}</div>
     @endif
+    @if (session('chat_lead_saved'))
+        <div class="alert alert-success p-1" role="status">{{ __('chat_lead_work.saved') }}</div>
+    @endif
 
     <div class="row g-2 sales-chat-inbox">
         <aside class="col-12 col-xl-4" id="sales-chat-queue"
@@ -172,6 +175,16 @@
             .sales-chat-inbox .chat-badge--unread { background: #c0b8ff; color: #241b54; }
             .sales-chat-inbox .chat-badge--operator { background: #d6def0; color: #24304e; }
             .sales-chat-inbox .chat-badge--lead { background: #a9e6bc; color: #163623; }
+            .sales-chat-inbox .chat-work--new { background: #c0b8ff; color: #241b54; }
+            .sales-chat-inbox .chat-work--viewed { background: #ffd59b; color: #51300e; }
+            .sales-chat-inbox .chat-work--noanswer { background: #ffc0c3; color: #5e151a; }
+            .sales-chat-inbox .chat-work--calllater { background: #ffe3a6; color: #58430e; }
+            .sales-chat-inbox .chat-work--selecting { background: #a9e9ef; color: #133d43; }
+            .sales-chat-inbox .chat-work--link_sent { background: #a7d7ff; color: #153651; }
+            .sales-chat-inbox .chat-work--installment_submitted { background: #e9cafc; color: #4d235f; }
+            .sales-chat-inbox .chat-work--awaiting_transfer { background: #ffe4a9; color: #58380d; }
+            .sales-chat-inbox :is(.chat-work--cancelled, .chat-work--closed) { background: #d6def0; color: #24304e; }
+            .sales-chat-inbox [data-lead-time-fields][hidden] { display: none !important; }
             .sales-chat-inbox :is(.chat-message, .chat-lead) {
                 background: var(--chat-row);
                 color: var(--chat-text);
@@ -197,6 +210,56 @@
                 const soundPreferenceKey = 'iapi.salesChat.sound.' + soundButton.dataset.soundUser;
                 let rendered = queue.innerHTML.trim();
                 let renderedLead = selectedLead?.innerHTML.trim();
+                const leadForm = () => selectedLead?.querySelector('form[data-lead-work-form]');
+                let leadWorkDirty = leadForm()?.dataset.unsaved === '1';
+                let leadNavigationAllowed = false;
+                const enforceLeadOutcome = @json(!auth()->user()?->isAdmin());
+                const needsLeadResult = () => enforceLeadOutcome && leadForm()?.dataset.resultRequired === '1';
+                const updateLeadForm = () => {
+                    const form = leadForm();
+                    if (!form) return;
+                    const status = form.querySelector('[data-lead-status]').value;
+                    const callLater = status === 'calllater';
+                    const cancelled = status === 'cancelled';
+                    form.querySelector('[data-lead-time-fields]').hidden = !callLater;
+                    for (const field of form.querySelectorAll(':is([data-lead-date],[data-lead-time])')) {
+                        field.required = callLater;
+                        field.disabled = !callLater;
+                    }
+                    form.querySelector('[data-lead-note]').required = cancelled;
+                    form.querySelector('[data-lead-cancel-note]').hidden = !cancelled;
+                    form.querySelector('[data-lead-noanswer]').hidden = status !== 'noanswer';
+                };
+                selectedLead?.addEventListener('input', event => {
+                    if (!event.target.closest('form[data-lead-work-form]')) return;
+                    leadWorkDirty = true;
+                    updateLeadForm();
+                });
+                selectedLead?.addEventListener('change', event => {
+                    if (!event.target.closest('form[data-lead-work-form]')) return;
+                    leadWorkDirty = true;
+                    updateLeadForm();
+                });
+                document.addEventListener('submit', () => { leadNavigationAllowed = true; }, true);
+                document.addEventListener('click', event => {
+                    if (!enforceLeadOutcome) return;
+                    const link = event.target.closest('a[href]');
+                    if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    if (link.matches('[data-chat-order-action]')) { leadNavigationAllowed = true; return; }
+                    if (link.origin !== location.origin || link.href === location.href || (!leadWorkDirty && !needsLeadResult())) return;
+                    if (!window.confirm(@json(__('order_lead.record_status_to_leave')))) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                    } else {
+                        leadNavigationAllowed = true;
+                    }
+                }, true);
+                window.addEventListener('beforeunload', event => {
+                    if (!enforceLeadOutcome || leadNavigationAllowed || (!leadWorkDirty && !needsLeadResult())) return;
+                    event.preventDefault();
+                    event.returnValue = '';
+                });
+                updateLeadForm();
                 let refreshing = false;
                 let latestVisitorId = Number(queue.dataset.latestVisitorId) || 0;
                 let timer;
@@ -335,9 +398,10 @@
                             navUnread.classList.toggle('d-none', totalUnread === 0);
                         }
                         if (selectedLead && typeof leadHtml === 'string' && leadHtml.trim() !== renderedLead
-                            && !document.hidden && !selectedLead.contains(document.activeElement)) {
+                            && !leadWorkDirty && !document.hidden && !selectedLead.contains(document.activeElement)) {
                             renderedLead = leadHtml.trim();
                             selectedLead.innerHTML = renderedLead;
+                            updateLeadForm();
                         }
                     } catch {
                         // Retry transient fetch failures on the next poll.
@@ -365,6 +429,7 @@
                     const transcript = document.getElementById('sales-chat-transcript');
                     const url = new URL(transcript.dataset.pollUrl, window.location.href);
                     const csrf = document.querySelector('meta[name="csrf-token"]').content;
+                    const canAcknowledge = @json(!auth()->user()?->isAdmin());
                     const phoneFooter = document.getElementById('sales-chat-callback-phone');
                     const phoneLink = phoneFooter?.querySelector('a');
                     let after = Number(transcript.lastElementChild?.dataset.messageId || 0);
@@ -437,7 +502,7 @@
                                 after = message.id;
                             }
                             if (follow) transcript.scrollTop = transcript.scrollHeight;
-                            if (after > acknowledged) {
+                            if (canAcknowledge && after > acknowledged) {
                                 const receipt = await fetch(transcript.dataset.readUrl, {
                                     method: 'POST',
                                     headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf},

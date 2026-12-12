@@ -17,13 +17,13 @@
                    href="{{ route('admin.orders.show', ['order' => $selected->lead->order_id]) }}">
                     {{ __('sales_chat_admin.lead_open_order') }}
                 </a>
-            @elseif ($selected->lead->page === 'sales-chat')
+            @elseif ($selected->lead->page === 'sales-chat' && ! in_array($leadWork['status'] ?? null, ['cancelled', 'closed'], true))
                 <a class="btn btn-primary btn-sm" data-chat-order-action
                    href="{{ route('admin.orders.create', ['chat_lead' => $selected->lead->id]) }}">
                     {{ __('sales_chat_admin.lead_create_order') }}
                 </a>
             @endif
-            @if ($selected->lead->status === \App\Models\CallbackRequest::NEW
+            @if ((empty($leadWork) || ($leadWork['can_mark_called'] ?? false)) && $selected->lead->status === \App\Models\CallbackRequest::NEW
                 && $selected->lead->order_id === null && $selected->lead->page === 'sales-chat')
                 <form method="POST" action="{{ route('admin.sales-chat.called', $selected) }}">
                     @csrf
@@ -34,6 +34,9 @@
             @endif
             @include('admin.sales-chat.lead-status', ['lead' => $selected->lead])
         </div>
+        @if (! empty($leadWork) && ! $leadWork['converted'])
+            @include('admin.sales-chat.lead-work')
+        @endif
         @if ($selected->lead->page === 'sales-chat' && filled($selected->lead->comment))
             <p class="chat-meta small mt-1 mb-0" id="sales-chat-lead-context-label">{{ __('sales_chat_admin.lead_context') }}</p>
             <div class="text-break" aria-labelledby="sales-chat-lead-context-label" style="white-space: pre-wrap">{{ $selected->lead->comment }}</div>

@@ -51,3 +51,6 @@ Artisan::command('sales-chat:prune-presence', function (): void {
 Schedule::command('sales-chat:prune-presence')->everyFiveMinutes();
 
 Schedule::command('orders:retry-unopened-followups')->everyMinute()->withoutOverlapping(5);
+
+// Independent sales-chat lead reminders; never mutates orders or payments.
+Schedule::command('chat-leads:requeue-due')->everyMinute()->withoutOverlapping(5);

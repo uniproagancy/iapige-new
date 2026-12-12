@@ -33,7 +33,7 @@ class Product extends Component
             'id' => $product->id,
             'brand' => $product->brand?->name ?? '',
             'name' => $product->name,
-            'price' => (float) $product->price,
+            'price' => $product->sellingPrice(),
         ]));
     }
 
