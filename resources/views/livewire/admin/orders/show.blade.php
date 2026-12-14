@@ -420,7 +420,7 @@
                                             wire:click="recalculateShipping" @disabled(! $this->financialDetailsEditable())
                                             title="{{ __('admin.order_recalculate_shipping') }}">{!! $icon('sync') !!}</button>
                                 </td>
-                                <td class="text-end">{{ $shipping > 0 ? money($shipping) : __('checkout.free') }}</td>
+                                <td class="text-end">{{ money($shipping) }}</td>
                                 <td></td>
                             </tr>
                             <tr>
