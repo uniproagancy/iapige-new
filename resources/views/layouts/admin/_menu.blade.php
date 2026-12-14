@@ -121,44 +121,26 @@
                 </li>
                 @endcan
 
-                {{-- everything that follows an order once it is placed, under one heading --}}
-                @php($procurement = auth()->user()?->can('owner') && \Illuminate\Support\Facades\Route::has('admin.procurement.index'))
-                <li class="dropdown nav-item {{ $on('admin.orders', 'admin.orders.*', 'admin.deliveries', 'admin.warranties.*', 'admin.procurement.*') }}"
-                    data-menu="dropdown">
-                    <a class="dropdown-toggle nav-link d-flex align-items-center" href="#" data-bs-toggle="dropdown">
+                <li class="nav-item {{ $on('admin.orders', 'admin.orders.*') }}">
+                    <a class="nav-link d-flex align-items-center" href="{{ route('admin.orders') }}">
                         {!! $icon('cart') !!}<span>{{ __('admin.orders') }}</span>
                         {!! $pill($newOrders, 'danger') !!}
                     </a>
-                    <ul class="dropdown-menu">
-                        <li>
-                            <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.orders') }}">
-                                {!! $icon('cart') !!}<span>{{ __('admin.orders') }}</span>
-                                @if ($newOrders)
-                                    <span class="badge rounded-pill badge-light-danger ms-auto">{{ $newOrders }}</span>
-                                @endif
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.deliveries') }}">
-                                {!! $icon('truck') !!}<span>{{ __('delivery.title') }}</span>
-                            </a>
-                        </li>
-                        @if (config('warranty.enabled') && auth()->user()?->isStaff())
-                            <li>
-                                <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.warranties.index') }}">
-                                    {!! $icon('award') !!}<span>{{ __('warranty.title') }}</span>
-                                </a>
-                            </li>
-                        @endif
-                        @if ($procurement)
-                            <li>
-                                <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.procurement.index') }}">
-                                    {!! $icon('package') !!}<span>{{ __('procurement.title') }}</span>
-                                </a>
-                            </li>
-                        @endif
-                    </ul>
                 </li>
+
+                <li class="nav-item {{ $on('admin.deliveries') }}">
+                    <a class="nav-link d-flex align-items-center" href="{{ route('admin.deliveries') }}">
+                        {!! $icon('truck') !!}<span>{{ __('delivery.title') }}</span>
+                    </a>
+                </li>
+
+                @if (config('warranty.enabled') && auth()->user()?->isStaff())
+                    <li class="nav-item {{ $on('admin.warranties.*') }}">
+                        <a class="nav-link d-flex align-items-center" href="{{ route('admin.warranties.index') }}">
+                            {!! $icon('award') !!}<span>{{ __('warranty.title') }}</span>
+                        </a>
+                    </li>
+                @endif
 
                 @include('admin.sales-chat.nav')
 
@@ -173,35 +155,36 @@
 
                 @can('owner')
 
-                <li class="dropdown nav-item {{ $on('admin.operator-sales', 'admin.marketing-analytics', 'admin.sms-consents', 'admin.accounting') }}"
-                    data-menu="dropdown">
-                    <a class="dropdown-toggle nav-link d-flex align-items-center" href="#" data-bs-toggle="dropdown">
-                        {!! $icon('percent') !!}<span>{{ __('admin.reports_menu') }}</span>
+                @if (\Illuminate\Support\Facades\Route::has('admin.procurement.index'))
+                    <li class="nav-item {{ $on('admin.procurement.*') }}">
+                        <a class="nav-link d-flex align-items-center" href="{{ route('admin.procurement.index') }}">
+                            {!! $icon('package') !!}<span>{{ __('procurement.title') }}</span>
+                        </a>
+                    </li>
+                @endif
+
+                <li class="nav-item {{ $on('admin.operator-sales') }}">
+                    <a class="nav-link d-flex align-items-center" href="{{ route('admin.operator-sales') }}">
+                        {!! $icon('users') !!}<span>{{ __('operator_sales.title') }}</span>
                     </a>
-                    <ul class="dropdown-menu">
-                        <li>
-                            <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.operator-sales') }}">
-                                {!! $icon('users') !!}<span>{{ __('operator_sales.title') }}</span>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.marketing-analytics') }}">
-                                {!! $icon('percent') !!}<span>{{ __('marketing.title') }}</span>
-                            </a>
-                        </li>
-                        @if (auth()->user()?->isAdmin() && \Illuminate\Support\Facades\Route::has('admin.sms-consents'))
-                            <li>
-                                <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.sms-consents') }}">
-                                    {!! $icon('users') !!}<span>{{ __('sms_marketing_admin.title') }}</span>
-                                </a>
-                            </li>
-                        @endif
-                        <li>
-                            <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.accounting') }}">
-                                {!! $icon('percent') !!}<span>{{ __('accounting.title') }}</span>
-                            </a>
-                        </li>
-                    </ul>
+                </li>
+
+                <li class="nav-item {{ $on('admin.marketing-analytics') }}">
+                    <a class="nav-link d-flex align-items-center" href="{{ route('admin.marketing-analytics') }}">
+                        {!! $icon('percent') !!}<span>{{ __('marketing.title') }}</span>
+                    </a>
+                </li>
+                @if (auth()->user()?->isAdmin() && \Illuminate\Support\Facades\Route::has('admin.sms-consents'))
+                    <li class="nav-item {{ $on('admin.sms-consents') }}">
+                        <a class="nav-link d-flex align-items-center" href="{{ route('admin.sms-consents') }}">
+                            {!! $icon('users') !!}<span>{{ __('sms_marketing_admin.title') }}</span>
+                        </a>
+                    </li>
+                @endif
+                <li class="nav-item {{ $on('admin.accounting') }}">
+                    <a class="nav-link d-flex align-items-center" href="{{ route('admin.accounting') }}">
+                        {!! $icon('percent') !!}<span>{{ __('accounting.title') }}</span>
+                    </a>
                 </li>
 
                 <li class="dropdown nav-item {{ $on('admin.mapping', 'admin.attributes', 'admin.import.*') }}"
