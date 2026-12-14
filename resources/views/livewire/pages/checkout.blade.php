@@ -212,7 +212,8 @@
                 {{-- The total has no delivery in it; the buyer is told what it costs before ordering. --}}
                 <p class="cosec__note">
                     <x-icon name="truck" size="14" />
-                    {{ __('checkout.shipping_note', ['rates' => implode('; ', \App\Support\Store::feeLines(__('checkout.free')))]) }}
+                    @php($rates = \App\Support\Store::feeLines())
+                    {{ $rates ? __('checkout.shipping_note', ['rates' => implode('; ', $rates)]) : __('checkout.shipping_note_plain') }}
                 </p>
 
                 @if ($short)
