@@ -282,6 +282,28 @@
 
 .horizontal-menu-wrapper .nav-item:not(.active) > .nav-link:hover { background: rgba(255, 255, 255, .06); }
 
+/*
+ | Seven headings on one row. The template's 1.25rem sides and .715rem gap
+ | were made for four short English words; with Georgian labels and badges
+ | the last heading dropped to a second line on a laptop screen.
+ */
+.horizontal-menu .header-navbar.navbar-horizontal ul#main-menu-navigation { flex-wrap: nowrap; }
+
+.horizontal-menu .header-navbar.navbar-horizontal ul#main-menu-navigation > li > a {
+    padding: .65rem .8rem;
+    margin-right: .2rem;
+    white-space: nowrap;
+}
+
+.horizontal-menu .header-navbar.navbar-horizontal ul#main-menu-navigation > li > a > svg { margin-right: .4rem; }
+
+@media (max-width: 1399.98px) {
+    .horizontal-menu .header-navbar.navbar-horizontal ul#main-menu-navigation > li > a {
+        padding: .6rem .55rem;
+        font-size: .95rem;
+    }
+}
+
 /* ================================================================== the shared chrome */
 
 /*
