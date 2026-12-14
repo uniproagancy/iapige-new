@@ -140,6 +140,14 @@ class ImageDownloader
             return Storage::disk(self::DISK)->put($path, $cached['bytes']) ? $path : null;
         }
 
+        /* Cloudflare answers a server's request for an Alta .avif with 403,
+           and nothing here could decode it anyway. Counted as failures, five
+           of them switched the host off and the run's jpg and webp photos went
+           with them. Only the extension's converted copy can fill these. */
+        if ($altaImage && preg_match('/\.avif\z/i', (string) parse_url($url, PHP_URL_PATH))) {
+            return null;
+        }
+
         if ($this->hostIsDown($url)) {
             return null;
         }

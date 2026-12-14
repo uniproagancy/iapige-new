@@ -77,6 +77,7 @@
                     <input id="iapi-sales-chat-phone" name="phone" type="tel" autocomplete="tel"
                         maxlength="32" required>
                 </div>
+                @include('partials.sms-marketing-consent', ['consentId' => 'iapi-sales-chat-sms-marketing', 'livewireConsent' => false])
                 <button class="iapi-sales-chat__primary" type="submit" disabled data-chat-save>
                     {{ __('sales_chat.widget.save_contact') }}
                 </button>
@@ -96,6 +97,6 @@
     </section>
 </div>
 
-<script src="{{ asset('sales-chat-widget-20261127-catalog.js') }}" defer></script>
+<script src="{{ asset('sales-chat-widget-20261127-catalog.js').'?v=20261214-sms-consent' }}" defer></script>
 <script src="{{ asset('sales-chat-presence-20261124.js') }}" defer></script>
 <script src="{{ asset('sales-chat-invite-20261124.js') }}" defer></script>

@@ -122,10 +122,12 @@
                     </tr>
                 @endforeach
 
-                <tr>
-                    <td colspan="3" class="r muted">{{ __('checkout.shipping') }}</td>
-                    <td class="r">{{ $order->shipping > 0 ? money($order->shipping) : __('checkout.free') }}</td>
-                </tr>
+                @if ($order->shipping > 0)
+                    <tr>
+                        <td colspan="3" class="r muted">{{ __('checkout.shipping') }}</td>
+                        <td class="r">{{ money($order->shipping) }}</td>
+                    </tr>
+                @endif
 
                 <tr class="total">
                     <td colspan="3" class="r">{{ __('checkout.total') }}</td>

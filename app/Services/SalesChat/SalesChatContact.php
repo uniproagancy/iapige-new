@@ -99,6 +99,7 @@ class SalesChatContact
             'quantity' => 1,
             'comment' => $comment,
         ]);
+        app(\App\Services\Marketing\Attribution::class)->snapshot('lead', (int) $lead->id, request());
         $chat->forceFill([
             'callback_request_id' => $lead->id,
             'contact_consent_at' => now(),

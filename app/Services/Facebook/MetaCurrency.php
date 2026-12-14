@@ -72,6 +72,12 @@ final class MetaCurrency
         return false;
     }
 
+    /** Read the already verified daily NBG quote without any network request. */
+    public function cachedRate(string $date): ?float
+    {
+        return $this->rateFor($date);
+    }
+
     private function rateFor(string $date): ?float
     {
         $quote = $this->cache()->get($this->key($date));

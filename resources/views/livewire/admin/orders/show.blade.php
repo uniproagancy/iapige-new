@@ -29,6 +29,14 @@
         'completed' => 'success', 'cancelled' => 'secondary',
     ];
     $isPassiveAdmin = auth()->user()?->isAdmin() ?? false;
+    $queueStatus = $order->queueStatus();
+    $displayPickup = $order->status === \App\Models\Order::NEW ? $order->currentNewOpening : $queuePickup;
+    $queueReturn = $order->status === \App\Models\Order::NEW ? $order->followupReminder : null;
+
+    $cancellation = $order->status === \App\Models\Order::CANCELLED
+        ? $events->where('type', 'status')->where('to', \App\Models\Order::CANCELLED)->sortByDesc('id')->first()
+        : null;
+    $cancellationReason = trim((string) $cancellation?->note);
 
     $initials = collect(preg_split('/\s+/', trim((string) $order->name)))
         ->filter()
@@ -130,11 +138,11 @@
 
             <h4 class="mb-0">#{{ $order->number }}</h4>
 
-            <span class="badge rounded-pill badge-light-{{ $tone[$order->status] ?? 'secondary' }}">
-                {{ $order->status === 'viewed' && !$isPassiveAdmin ? __('order_lead.result_required') : ($statuses[$order->status] ?? $order->status) }}
+            <span class="badge rounded-pill badge-light-{{ $tone[$queueStatus] ?? 'secondary' }}" data-order-queue-status="{{ $queueStatus }}">
+                {{ $statuses[$queueStatus] ?? $queueStatus }}
             </span>
-            @if ($queuePickup?->user)
-                <small class="text-muted">{{ __('order_lead.opened') }} {{ $queuePickup->user->name }} · {{ $queuePickup->created_at->format('d.m H:i') }}</small>
+            @if ($displayPickup?->user)
+                <small class="text-muted">{{ __('order_lead.opened') }} {{ $displayPickup->user->name }} · {{ $displayPickup->created_at->format('d.m H:i') }}</small>
             @endif
             {{-- a method that has since been removed still has orders behind it --}}
             @php($method = \App\Models\PaymentMethod::withTranslation()->where('code', $order->payment)->first())
@@ -162,9 +170,19 @@
         </div>
 
         <div class="d-flex align-items-center gap-1">
-            <small class="text-muted d-flex align-items-center gap-25">
-                {!! $icon('clock') !!}{{ $order->created_at->format('d.m.Y H:i') }}
-            </small>
+            <div class="d-flex flex-column align-items-end">
+                <small class="{{ $queueReturn?->created_at ? 'text-body' : 'text-muted' }} d-flex align-items-center gap-25">
+                    {!! $icon('clock') !!}
+                    @if ($queueReturn?->created_at)
+                        <span data-order-detail-requeued-at>{{ __('order_lead.requeued_at', ['time' => $queueReturn->created_at->copy()->timezone('Asia/Tbilisi')->format('d.m.Y H:i')]) }}</span>
+                    @else
+                        {{ $order->created_at->format('d.m.Y H:i') }}
+                    @endif
+                </small>
+                @if ($queueReturn?->created_at)
+                    <small class="text-muted">{{ __('order_lead.created_at', ['time' => $order->created_at->format('d.m.Y H:i')]) }}</small>
+                @endif
+            </div>
 
             @if (config('warranty.enabled') && auth()->user()?->isStaff())
                 <a class="btn btn-sm btn-outline-primary" href="#order-warranty-panel">
@@ -201,6 +219,27 @@
             @endif
         </div>
     </div>
+
+    @if ($order->status === \App\Models\Order::CANCELLED)
+        <section id="orderCancellationReason" data-order-cancellation-reason class="card border border-danger mb-2" aria-labelledby="orderCancellationReasonTitle">
+            <div class="card-body">
+                <h4 id="orderCancellationReasonTitle" class="card-title text-danger mb-1">{{ __('order_lead.cancel_reason_title') }}</h4>
+                @if ($cancellationReason !== '')
+                    <p class="mb-1 fw-semibold" style="white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.1rem">{{ $cancellationReason }}</p>
+                @else
+                    <p class="mb-1 text-warning">{{ __('order_lead.cancel_reason_missing') }}</p>
+                @endif
+                @if ($cancellation)
+                    <div class="d-flex flex-wrap gap-1">
+                        <span><strong>{{ __('order_lead.cancel_reason_author') }}:</strong> {{ $cancellation->user?->name ?: __('order_lead.cancel_author_unknown') }}</span>
+                        @if ($cancellation->created_at)
+                            <span><strong>{{ __('order_lead.cancel_reason_time') }}:</strong> {{ $cancellation->created_at->copy()->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }}</span>
+                        @endif
+                    </div>
+                @endif
+            </div>
+        </section>
+    @endif
 
     @if (!$this->editable() || $order->status === \App\Models\Order::CANCELLED)
         <div class="alert alert-secondary">

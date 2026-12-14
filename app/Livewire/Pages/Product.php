@@ -28,6 +28,7 @@ class Product extends Component
 
         $this->productId = $product->getKey();
         $this->resolved = $product;
+        app(\App\Services\Marketing\Attribution::class)->productView((int) $product->id, request());
 
         $this->dispatch('pixel', app(Pixel::class)->viewContent([
             'id' => $product->id,

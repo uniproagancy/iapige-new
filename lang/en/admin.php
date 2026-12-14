@@ -5,6 +5,7 @@ return [
     'alta_price_parity' => 'Alta retail prices must be imported unchanged. Check supplier markup before starting.',
 
     'shop' => 'Shop',
+    'reports_menu' => 'Reports',
     'priority' => 'Priority',
     'sup_rows' => 'Price list rows',
     'sup_offers' => 'Products',

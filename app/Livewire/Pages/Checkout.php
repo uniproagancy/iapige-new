@@ -15,12 +15,15 @@ use App\Services\Cart;
 use App\Services\Facebook\Pixel;
 use App\Services\Orders\OrderLines;
 use App\Services\Payments\PaymentManager;
+use App\Services\SmsMarketingConsent;
 use App\Support\Catalog;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use RuntimeException;
@@ -34,6 +37,12 @@ class Checkout extends Component
 
     #[Validate('required|string|min:9|max:32')]
     public string $phone = '';
+
+    #[Validate('boolean')]
+    public bool $smsMarketingConsent = false;
+
+    #[Locked]
+    public ?string $smsMarketingPhone = null;
 
     #[Validate('nullable|email|max:120')]
     public string $email = '';
@@ -61,6 +70,27 @@ class Checkout extends Component
     public int $qty = 1;
 
     public bool $buyNow = false;
+
+    public function updatedSmsMarketingConsent(bool $value): void
+    {
+        // Use the explicit update value so phone+checkbox in one request is order independent.
+        $this->smsMarketingConsent = $value;
+        $this->smsMarketingPhone = $value ? Phone::dial($this->phone) : null;
+    }
+
+    public function updatedPhone(): void
+    {
+        if ($this->smsMarketingPhone !== null && Phone::dial($this->phone) !== $this->smsMarketingPhone) {
+            $this->smsMarketingConsent = false;
+            $this->smsMarketingPhone = null;
+        }
+    }
+
+    protected function hasSmsMarketingConsentFor(string $phone): bool
+    {
+        return $this->smsMarketingConsent && $this->smsMarketingPhone !== null
+            && Phone::dial($phone) === $this->smsMarketingPhone;
+    }
 
     public function mount(): void
     {
@@ -174,6 +204,7 @@ class Checkout extends Component
         $this->comment = (string) $address->note;
         $this->name = $address->name ?: $this->name;
         $this->phone = $address->phone ?: $this->phone;
+        $this->updatedPhone();
     }
 
     protected function deliveryCity(): ?DeliveryCity
@@ -268,6 +299,8 @@ class Checkout extends Component
 
         try {
             $order = DB::transaction(fn () => $this->createOrder($lines));
+            app(SmsMarketingConsent::class)->recordSafely($order->phone, $this->hasSmsMarketingConsentFor($order->phone),
+                'checkout', 'order:'.$order->id, Auth::id());
         } catch (RuntimeException $e) {
             $this->dispatch('toast', message: $e->getMessage(), type: 'error');
 

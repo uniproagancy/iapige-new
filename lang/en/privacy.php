@@ -5,7 +5,7 @@ return [
         'privacy' => [
             'name' => 'Privacy',
             'title' => 'Privacy policy',
-            'updated' => '30 October 2026',
+            'updated' => '14 December 2026',
             'intro' => 'IAPI.GE is operated by LLC Unipro (შპს „უნიპრო“). This policy explains how we process website users’ data and use connected Meta business features, including the “bussines AI” app.',
             'sections' => [
                 [
@@ -21,6 +21,10 @@ return [
                 [
                     'h' => 'How we use data',
                     'p' => 'We use data to respond to enquiries, process requests and orders, arrange payment and delivery, provide warranty and after-sales support, and operate and protect the website. Where necessary, we process data to meet legal obligations and handle disputes. Advertising measurement follows the cookie choices described below.',
+                ],
+                [
+                    'h' => 'SMS reminders and offers',
+                    'p' => 'If you separately opt in to voluntary SMS marketing when providing your phone number, we may use your number, selected products and order status to send personalised reminders and offers. Consent is not required to purchase or receive services and is independent of cookie consent. When sending a message, the SMS service provider receives only the data required for that purpose. You may withdraw consent at any time free of charge using the link in an SMS or by emailing info@iapi.ge. We record when consent is given and withdrawn and retain these records for the period required by law.',
                 ],
                 [
                     'h' => 'Payments and service partners',

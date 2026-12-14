@@ -127,6 +127,9 @@ Route::get('/payment/credo-split/{number}', [CredoController::class, 'split'])
 
 Route::get('/pay/{number}', PayOrder::class)->name('order.pay');
 
+Route::post('/marketing/consent', \App\Http\Controllers\MarketingConsentController::class)
+    ->middleware('throttle:20,1')->withoutMiddleware([TrackPageView::class])->name('marketing.consent');
+
 Route::middleware(['auth', 'can:admin'])
     ->prefix('admin')
     ->name('admin.')
@@ -155,6 +158,7 @@ Route::middleware(['auth', 'can:admin'])
             Route::get('/deliveries/courier-preview', Admin\Deliveries\Index::class)->name('deliveries.courier-preview');
             Route::get('/operator-sales', Admin\OperatorSales\Index::class)->name('operator-sales');
             Route::get('/accounting', Admin\Accounting\Index::class)->name('accounting');
+            Route::get('/marketing-analytics', Admin\MarketingAnalytics::class)->name('marketing-analytics');
             Route::get('/categories', Admin\Categories\Index::class)->name('categories');
             Route::get('/brands', Admin\Brands\Index::class)->name('brands');
             Route::get('/products/create', Admin\Products\Form::class)->name('products.create');
@@ -201,3 +205,6 @@ require __DIR__.'/warranty-courier.php';
 
 // Private owner procurement workspace.
 require __DIR__.'/procurement.php';
+
+// Voluntary SMS marketing preference withdrawal.
+require __DIR__.'/sms-marketing.php';

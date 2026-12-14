@@ -145,6 +145,30 @@ class Order extends Model
         return $event?->user_id !== null ? $event : null;
     }
 
+    /** Read-only working state: a current operator has opened this NEW cycle. */
+    public function currentNewOpening(): HasOne
+    {
+        return $this->hasOne(OrderEvent::class)->ofMany(['id' => 'min'], function ($opened): void {
+            $opened->where('order_events.type', OrderFollowup::OPENED)
+                ->where('order_events.to', self::NEW)
+                ->whereIn('order_events.user_id', User::withRole(User::OPERATOR)->select('id'))
+                ->whereHas('order', fn ($order) => $order->where('orders.status', self::NEW))
+                ->whereNotExists(function ($later): void {
+                    $later->selectRaw('1')->from('order_events as later_queue_cycle')
+                        ->whereColumn('later_queue_cycle.order_id', 'order_events.order_id')
+                        ->whereColumn('later_queue_cycle.id', '>', 'order_events.id')
+                        ->whereIn('later_queue_cycle.type', OrderFollowup::CYCLE_EVENTS);
+                });
+        });
+    }
+
+    /** Do not overwrite the persisted status or its scheduling/history semantics. */
+    public function queueStatus(): string
+    {
+        return $this->status === self::NEW && $this->currentNewOpening !== null
+            ? self::VIEWED : $this->status;
+    }
+
     public function currentFollowupOpening(): HasOne
     {
         return $this->hasOne(OrderEvent::class)->ofMany(['id' => 'min'], function ($opened): void {

@@ -47,6 +47,8 @@
                                 @error('phone') <span class="ferror">{{ $message }}</span> @enderror
                             </div>
 
+                            @include('partials.sms-marketing-consent', ['consentId' => 'checkout-sms-marketing-consent'])
+
                             <div @class(['field field--wide', 'field--bad' => $errors->has('email')]) data-field="email">
                                 <label class="field__label" for="coEmail">
                                     {{ __('common.email') }}

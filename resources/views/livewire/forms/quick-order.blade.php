@@ -57,6 +57,7 @@
                            aria-describedby="{{ $formId }}-phone-error">
                     <span class="qorder__error" id="{{ $formId }}-phone-error" role="alert">@error('phone') {{ $message }} @enderror</span>
                 </div>
+                @include('partials.sms-marketing-consent', ['consentId' => $formId.'-sms-marketing-consent'])
             </div>
 
             <fieldset class="qorder__payments">

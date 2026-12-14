@@ -119,7 +119,10 @@ class AltaJsonAssets
                 || ! str_starts_with($path, '/images/') || str_contains($decoded, '\\')
                 || preg_match('~(?:^|/)\.{1,2}(?:/|$)~', $decoded)
                 || preg_match('/[\x00-\x20\x7f]/', $decoded)
-                || ! preg_match('/\.(?:jpe?g|png|webp|gif)\z/iD', $path)) {
+                /* Alta's newer photos are .avif addresses. The extension sends
+                   them converted to WebP, and the bytes are still checked
+                   against the accepted types in AltaImageCache::validate(). */
+                || ! preg_match('/\.(?:jpe?g|png|webp|gif|avif)\z/iD', $path)) {
                 $this->invalid();
             }
 

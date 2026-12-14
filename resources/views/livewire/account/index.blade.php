@@ -150,7 +150,9 @@
                                 @endforeach
 
                                 <div class="ord__meta">
-                                    <span>{{ __('checkout.shipping') }}: {{ $order->shipping > 0 ? money($order->shipping) : __('checkout.free') }}</span>
+                                    @if ($order->shipping > 0)
+                                        <span>{{ __('checkout.shipping') }}: {{ money($order->shipping) }}</span>
+                                    @endif
                                     @if ($order->city)
                                         <span>{{ $order->city }}, {{ $order->address }}</span>
                                     @endif

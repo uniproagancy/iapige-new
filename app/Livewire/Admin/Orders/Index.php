@@ -44,7 +44,7 @@ class Index extends Component
 
     public const ARCHIVED = Order::ARCHIVED;
 
-    private const CHAT_LEAD_STATUSES = ['new', 'noanswer', 'calllater'];
+    private const CHAT_LEAD_STATUSES = ['new', 'viewed', 'noanswer', 'calllater'];
     #[Url(as: 'q', except: '')]
     public string $search = '';
 
@@ -88,7 +88,7 @@ class Index extends Component
         return Order::query()
             ->with([
                 'items', 'latestQueueAction.user:id,name', 'pickedUp.user:id,name',
-                'currentFollowupOpening.user:id,name', 'followupReminder', 'followupSchedule',
+                'currentFollowupOpening.user:id,name', 'currentNewOpening.user:id,name', 'followupReminder', 'followupSchedule',
             ])
             ->when(trim($this->search) !== '', function ($q) {
                 /* "#IAPI-…" is how the list writes a number, so it is how one
@@ -117,8 +117,13 @@ class Index extends Component
             ->when($this->status === self::DONE, fn ($q) => $this->doneOrders($q))
             ->when($this->status === self::HELD, fn ($q) => $this->heldOrders($q))
             ->when($this->status === self::APPROVAL, fn ($q) => app(CashApproval::class)->waiting($q))
+            ->when($this->status === Order::NEW, fn (Builder $query) => $query
+                ->where('orders.status', Order::NEW)->whereDoesntHave('currentNewOpening'))
+            ->when($this->status === Order::VIEWED, fn (Builder $query) => $query
+                ->where(fn (Builder $working) => $working->where('orders.status', Order::VIEWED)
+                    ->orWhere(fn (Builder $opened) => $opened->where('orders.status', Order::NEW)->whereHas('currentNewOpening'))))
             ->when(
-                $this->status !== '' && ! in_array($this->status, [self::DONE, self::HELD, self::APPROVAL], true),
+                $this->status !== '' && ! in_array($this->status, [self::DONE, self::HELD, self::APPROVAL, Order::NEW, Order::VIEWED], true),
                 fn ($q) => $q->where('status', $this->status),
             )
             ->when($this->payment, fn ($q) => $q->where('payment', $this->payment))
@@ -131,7 +136,7 @@ class Index extends Component
             ->when($this->sort === 'total-desc', fn ($q) => $q->orderByDesc('total'))
             ->when($this->sort === 'total-asc', fn ($q) => $q->orderBy('total'))
             ->when($this->sort === 'new', function ($q) {
-                if ($this->status === '' || $this->status === Order::NEW) {
+                if ($this->status === '' || in_array($this->status, [Order::NEW, Order::VIEWED], true)) {
                     // Requeued leads belong among the newest orders, without changing their original date.
                     $lastNew = OrderEvent::query()->selectRaw('MAX(created_at)')
                         ->whereColumn('order_events.order_id', 'orders.id')
@@ -225,8 +230,8 @@ class Index extends Component
         // existing order chips count actual orders independently of search.
         $allLeads = $workflow->commonQueue($actor)->reorder();
         $counts = DB::query()->fromSub($allLeads->toBase(), 'chat_queue')
-            ->selectRaw('workflow_status, count(*) as n')->groupBy('workflow_status')
-            ->pluck('n', 'workflow_status')->map(fn ($value) => (int) $value)->all();
+            ->selectRaw('workflow_queue_status, count(*) as n')->groupBy('workflow_queue_status')
+            ->pluck('n', 'workflow_queue_status')->map(fn ($value) => (int) $value)->all();
 
         // A lead has no order total or bank/payment settlement. Do not imply it
         // matches any actual-order payment filter or monetary sorting mode.
@@ -276,6 +281,9 @@ class Index extends Component
             ->pluck('n', 'status')
             ->all();
 
+        $openedNew = Order::where('status', Order::NEW)->whereHas('currentNewOpening')->count();
+        $counts[Order::NEW] = max(0, (int) ($counts[Order::NEW] ?? 0) - $openedNew);
+        $counts[Order::VIEWED] = (int) ($counts[Order::VIEWED] ?? 0) + $openedNew;
         $counts[self::HELD] = $this->heldOrders(Order::query())->count();
 
         return $counts;

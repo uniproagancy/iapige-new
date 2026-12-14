@@ -15,13 +15,16 @@ class Store
     /* The rates on the delivery page and at checkout are read from the
        cities the admin keeps, so the terms never promise a price the courier
        does not charge. Cities with one price share a line. */
-    public static function feeLines(string $free): array
+    /* Cities without a set fee are left out rather than labelled "free":
+       large items still carry a delivery charge the operator quotes. */
+    public static function feeLines(): array
     {
         return DeliveryCity::active()->withTranslation()->get()
+            ->filter(fn (DeliveryCity $city) => (float) $city->fee > 0)
             ->unique(fn (DeliveryCity $city) => $city->name)
             ->groupBy(fn (DeliveryCity $city) => number_format((float) $city->fee, 2, '.', ''))
             ->sortKeys(SORT_NUMERIC)
-            ->map(fn ($cities, $fee) => $cities->pluck('name')->implode(', ').' — '.((float) $fee > 0 ? money((float) $fee) : $free))
+            ->map(fn ($cities, $fee) => $cities->pluck('name')->implode(', ').' — '.money((float) $fee))
             ->values()->all();
     }
 

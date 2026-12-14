@@ -73,6 +73,10 @@
         const productSelect = contact.elements.namedItem('product');
         const fullName = contact.elements.namedItem('name');
         const phone = contact.elements.namedItem('phone');
+        const marketingConsent = contact.elements.namedItem('sms_marketing_consent');
+        const clearMarketingConsent = () => { if (marketingConsent) marketingConsent.checked = false; };
+        phone.addEventListener('input', clearMarketingConsent);
+        phone.addEventListener('change', clearMarketingConsent);
         const saveButton = widget.querySelector('[data-chat-save]');
         const products = new Map();
         const messageIds = new Set();
@@ -282,6 +286,7 @@
                 leadSaved = true;
                 phone.value = '';
                 fullName.value = '';
+                if (marketingConsent) marketingConsent.checked = false;
                 setNotice(copy.saved);
                 log.querySelectorAll('[data-chat-choose]').forEach(button => { button.hidden = true; });
             }
@@ -513,7 +518,8 @@
             if (!products.has(id) || !phone.value.trim()) {
                 return;
             }
-            const lead = { phone: phone.value.trim(), product_id: id, consent: true };
+            const lead = { phone: phone.value.trim(), product_id: id, consent: true,
+                sms_marketing_consent: marketingConsent?.checked === true };
             const name = fullName.value.trim();
             if (name) {
                 lead.name = name;

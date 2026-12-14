@@ -129,7 +129,7 @@ class QuickOrder
                 }
                 $this->method($canonical['payment_method'], $canonical['payment_category'], $quote['total'] ?? 0);
 
-                return CallbackRequest::create([
+                $lead = CallbackRequest::create([
                     'submission_key' => $key, 'submission_owner' => $owner, 'request_hash' => $hash,
                     'user_id' => $context['user_id'] ?? null, 'product_id' => $canonical['product_id'],
                     'name' => $canonical['name'], 'phone' => $canonical['phone'],
@@ -151,6 +151,8 @@ class QuickOrder
                     'ip' => $context['client_ip_address'] ?? null, 'user_agent' => $context['client_user_agent'] ?? null,
                     'consented' => (bool) ($context['consented'] ?? false),
                 ]);
+                app(\App\Services\Marketing\Attribution::class)->snapshot('lead', (int) $lead->id, request());
+                return $lead;
             });
         } catch (UniqueConstraintViolationException $e) {
             $existing = CallbackRequest::where('submission_key', $key)->first();
@@ -249,6 +251,8 @@ class QuickOrder
             'user_agent' => $lead->user_agent, 'source_url' => $lead->source_url,
             'consented' => (bool) $lead->consented, 'action_source' => 'website',
         ]);
+
+        app(\App\Services\Marketing\Attribution::class)->copyLead((int) $lead->id, (int) $order->id);
 
         $lead->update(['order_id' => $order->id] + ($handledBy ? [
             'status' => CallbackRequest::CALLED, 'handled_by' => $handledBy, 'handled_at' => now(),

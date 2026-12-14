@@ -99,12 +99,14 @@
                                     </tr>
                                 @endforeach
 
+                                @if ($order->shipping > 0)
                                 <tr>
                                     <td style="padding:8px 0;color:#6E747B">{{ __('checkout.shipping') }}</td>
                                     <td align="right" style="padding:8px 0">
-                                        {{ $order->shipping > 0 ? money($order->shipping) : __('checkout.free') }}
+                                        {{ money($order->shipping) }}
                                     </td>
                                 </tr>
+                                @endif
                                 <tr>
                                     <td style="padding:10px 0 0;border-top:2px solid #1A1D21"><b>{{ __('checkout.total') }}</b></td>
                                     <td align="right" style="padding:10px 0 0;border-top:2px solid #1A1D21;font-size:17px">

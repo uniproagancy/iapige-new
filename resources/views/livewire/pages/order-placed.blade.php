@@ -75,10 +75,13 @@
                 </div>
             @endif
 
-            <div class="sum__row">
-                <span>{{ __('checkout.shipping') }}</span>
-                <span>{{ $order->shipping > 0 ? money($order->shipping) : __('checkout.free') }}</span>
-            </div>
+            {{-- a zero here means delivery is settled on arrival, not that it is free --}}
+            @if ($order->shipping > 0)
+                <div class="sum__row">
+                    <span>{{ __('checkout.shipping') }}</span>
+                    <span>{{ money($order->shipping) }}</span>
+                </div>
+            @endif
 
             <div class="sum__row sum__row--total">
                 <span>{{ __('checkout.total') }}</span>

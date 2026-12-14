@@ -90,6 +90,7 @@
         i18n: @json($i18n),
     };
 </script>
+@include('partials.marketing-consent')
 @stack('scripts')
 @isset($pageJs)
     @vite("resources/js/pages/{$pageJs}.js")

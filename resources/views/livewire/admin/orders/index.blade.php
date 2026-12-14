@@ -38,7 +38,7 @@
     ];
 @endphp
 
-<div class="orders-board" @if (\App\Services\OrderFollowup::isFollowup($status) || $chatLeads !== null) wire:poll.30s.visible @endif>
+<div class="orders-board" @if (in_array($status, ['', \App\Models\Order::NEW, \App\Models\Order::VIEWED], true) || \App\Services\OrderFollowup::isFollowup($status) || $chatLeads !== null) wire:poll.30s.visible @endif>
     <style>
         .orders-board .adm-held-tab{color:#d48bff;border:1px solid #b369db;background:transparent}
         .orders-board .adm-held-tab:hover,.orders-board .adm-held-tab.is-selected{color:#f2ddff;background:#b369db30}
@@ -320,14 +320,20 @@
                         </tr></thead>
                         <tbody>
                             @foreach ($chatLeads as $lead)
-                                @php($leadStatus = $lead->workflow_status)
+                                @php($leadStatus = $lead->workflow_queue_status ?? $lead->workflow_status)
+                                @php($leadRequeued = $lead->workflow_status === 'new' && in_array($lead->workflow_requeued_from, ['noanswer', 'calllater'], true))
                                 @php($leadUrl = route('admin.sales-chat.leads', ['conversation' => $lead->conversation_id]))
                                 @php($leadPhone = preg_replace('/[^0-9+]/', '', (string) $lead->phone))
                                 @php($leadCustomTone = in_array($leadStatus, $customStatusTones, true))
                                 <tr wire:key="chat-lead-{{ $lead->id }}" data-chat-lead-id="{{ $lead->id }}">
                                     <td class="text-nowrap">
                                         <a class="fw-bolder text-info" href="{{ $leadUrl }}">#LEAD-{{ $lead->id }}</a>
-                                        <small class="d-block text-muted">{{ $lead->created_at?->format('d.m.Y H:i') }}</small>
+                                        @if ($leadRequeued && $lead->workflow_queue_at)
+                                            <small class="d-block text-body" data-chat-requeued-at>{{ __('order_lead.requeued_at', ['time' => \Carbon\CarbonImmutable::parse($lead->workflow_queue_at, config('app.timezone', 'Asia/Tbilisi'))->timezone('Asia/Tbilisi')->format('d.m.Y H:i')]) }}</small>
+                                            <small class="d-block text-muted">{{ __('order_lead.created_at', ['time' => $lead->created_at?->format('d.m.Y H:i')]) }}</small>
+                                        @else
+                                            <small class="d-block text-muted">{{ $lead->created_at?->format('d.m.Y H:i') }}</small>
+                                        @endif
                                     </td>
                                     <td>
                                         <span class="fw-bolder d-block">{{ trim((string) $lead->name) ?: __('sales_chat.guest') }}</span>
@@ -357,7 +363,9 @@
                                               data-order-status="{{ $leadStatus }}">
                                             {{ $leadStatus === 'closed' ? __('sales_chat_admin.states.closed') : ($statuses[$leadStatus] ?? $leadStatus) }}
                                         </span>
-                                        @if ($leadStatus === 'new')
+                                        @if ($leadRequeued && $leadStatus === \App\Models\Order::VIEWED)
+                                            <small class="d-block text-info mt-25" data-chat-followup-context>{{ __('order_lead.processing_'.$lead->workflow_requeued_from) }}</small>
+                                        @elseif ($leadStatus === 'new')
                                             <small class="d-block text-warning mt-25">
                                                 {{ in_array($lead->workflow_requeued_from, ['noanswer', 'calllater'], true)
                                                     ? __('order_lead.'.($lead->workflow_requeued_from === 'noanswer' ? 'redial_noanswer' : 'redial_calllater'))
@@ -406,9 +414,12 @@
                     @forelse ($orders as $order)
                         @php($isDeliveryHeld = isset($heldIds[$order->id]))
                         @php($isFollowup = \App\Services\OrderFollowup::isFollowup($order->status))
+                        @php($queueStatus = $order->queueStatus())
+                        @php($currentOpening = $order->status === \App\Models\Order::NEW ? $order->currentNewOpening : null)
+                        @php($reminder = $order->status === \App\Models\Order::NEW ? $order->followupReminder : null)
                         <tr wire:key="o-{{ $order->id }}"
                             @class([
-                                $isDeliveryHeld ? 'adm-row-held' : ($rowTint[$order->status] ?? ''),
+                                $isDeliveryHeld ? 'adm-row-held' : ($rowTint[$queueStatus] ?? ''),
                                 'table-active' => in_array($order->id, $selected),
                             ])>
                             <td>
@@ -420,7 +431,12 @@
                                 <a class="fw-bolder text-body" href="{{ route('admin.orders.show', $order) }}" wire:navigate>
                                     #{{ $order->number }}
                                 </a>
-                                <small class="d-block text-muted">{{ $order->created_at->format('d.m.Y H:i') }}</small>
+                                @if ($reminder?->created_at)
+                                    <small class="d-block text-body" data-order-requeued-at>{{ __('order_lead.requeued_at', ['time' => $reminder->created_at->copy()->timezone('Asia/Tbilisi')->format('d.m.Y H:i')]) }}</small>
+                                    <small class="d-block text-muted">{{ __('order_lead.created_at', ['time' => $order->created_at->format('d.m.Y H:i')]) }}</small>
+                                @else
+                                    <small class="d-block text-muted">{{ $order->created_at->format('d.m.Y H:i') }}</small>
+                                @endif
                             </td>
 
                             <td>
@@ -434,7 +450,7 @@
                             </td>
 
                             <td class="text-nowrap">
-                                @php($queuePickup = $isFollowup ? $order->pickedUp : $order->queuePickup())
+                                @php($queuePickup = $order->status === \App\Models\Order::NEW ? $currentOpening : ($isFollowup ? $order->pickedUp : $order->queuePickup()))
                                 @if ($queuePickup)
                                     <span class="d-block">{{ $queuePickup->user?->name ?? '—' }}</span>
                                     <small class="text-muted">{{ $queuePickup->created_at->format('d.m H:i') }}</small>
@@ -469,13 +485,13 @@
                             <td class="text-center">
                                 @if($isDeliveryHeld)
                                     <span class="badge rounded-pill adm-held-badge">{{ __('delivery.held') }}</span>
-                                    <small class="text-muted d-block mt-50">{{ $statuses[$order->status] ?? $order->status }}</small>
+                                    <small class="text-muted d-block mt-50">{{ $statuses[$queueStatus] ?? $queueStatus }}</small>
                                 @else
-                                    @php($customTone = in_array($order->status, $customStatusTones, true))
+                                    @php($customTone = in_array($queueStatus, $customStatusTones, true))
                                     <span @class(['badge rounded-pill', 'adm-order-status-badge' => $customTone,
-                                               'badge-light-'.($tone[$order->status] ?? 'secondary') => ! $customTone])
-                                          data-order-status="{{ $order->status }}">
-                                        {{ $statuses[$order->status] ?? $order->status }}
+                                               'badge-light-'.($tone[$queueStatus] ?? 'secondary') => ! $customTone])
+                                          data-order-status="{{ $queueStatus }}">
+                                        {{ $statuses[$queueStatus] ?? $queueStatus }}
                                     </span>
                                 @endif
                                 @if ($isFollowup)
@@ -491,10 +507,10 @@
                                         @endif
                                     </small>
                                 @endif
-                                @if ($order->status === \App\Models\Order::NEW && $order->followupReminder)
-                                    <small class="text-warning d-block mt-50">
+                                @if ($reminder)
+                                    <small @class(['d-block mt-50', 'text-info' => $currentOpening, 'text-warning' => !$currentOpening]) data-order-followup-context>
                                         {!! $icon('phone', 'me-25') !!}
-                                        {{ __('order_lead.'.($order->followupReminder->from === \App\Models\Order::NOANSWER ? 'redial_noanswer' : 'redial_calllater')) }}
+                                        {{ __('order_lead.'.($currentOpening ? 'processing_' : 'redial_').($reminder->from === \App\Models\Order::NOANSWER ? 'noanswer' : 'calllater')) }}
                                     </small>
                                 @elseif ($order->status === \App\Models\Order::CALLLATER && ! $order->is_paid)
                                     @php($deadline = $order->followupSchedule?->due_at)

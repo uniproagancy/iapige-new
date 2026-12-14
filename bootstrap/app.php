@@ -38,7 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->prepend(CanonicalHost::class);
-        $middleware->web(append: [TrackPageView::class, SecurityHeaders::class]);
+        $middleware->web(append: [\App\Http\Middleware\MarketingAttribution::class, TrackPageView::class, SecurityHeaders::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

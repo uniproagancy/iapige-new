@@ -4,7 +4,7 @@
     // badges that mean "somebody has to look at this"
     $drafts = \App\Models\Product::where('status', 'draft')->count();
     $unmapped = DB::table('supplier_category_map')->whereNull('category_id')->count();
-    $newOrders = \App\Models\Order::where('status', 'new')->count();
+    $newOrders = \App\Models\Order::where('status', 'new')->whereDoesntHave('currentNewOpening')->count();
 
     /*
      | Drawn here rather than by feather.
@@ -169,6 +169,18 @@
                     </a>
                 </li>
 
+                <li class="nav-item {{ $on('admin.marketing-analytics') }}">
+                    <a class="nav-link d-flex align-items-center" href="{{ route('admin.marketing-analytics') }}">
+                        {!! $icon('percent') !!}<span>{{ __('marketing.title') }}</span>
+                    </a>
+                </li>
+                @if (auth()->user()?->isAdmin() && \Illuminate\Support\Facades\Route::has('admin.sms-consents'))
+                    <li class="nav-item {{ $on('admin.sms-consents') }}">
+                        <a class="nav-link d-flex align-items-center" href="{{ route('admin.sms-consents') }}">
+                            {!! $icon('users') !!}<span>{{ __('sms_marketing_admin.title') }}</span>
+                        </a>
+                    </li>
+                @endif
                 <li class="nav-item {{ $on('admin.accounting') }}">
                     <a class="nav-link d-flex align-items-center" href="{{ route('admin.accounting') }}">
                         {!! $icon('percent') !!}<span>{{ __('accounting.title') }}</span>

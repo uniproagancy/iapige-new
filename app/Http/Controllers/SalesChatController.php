@@ -7,6 +7,7 @@ use App\Models\SalesChatMessage;
 use App\Services\SalesChat\SalesAssistant;
 use App\Services\SalesChat\SalesCatalog;
 use App\Services\SalesChat\SalesChatContact;
+use App\Services\SmsMarketingConsent;
 use App\Services\SalesChat\SalesPromotions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -154,6 +155,7 @@ class SalesChatController extends Controller
             'product_id' => ['required', 'integer', 'min:1'],
             'name' => ['nullable', 'string', 'max:80'],
             'consent' => ['required', 'accepted'],
+            'sms_marketing_consent' => ['sometimes', 'boolean'],
         ]);
         $phone = SalesChatContact::mobile($input['phone']);
         if ($phone === null) {
@@ -164,6 +166,12 @@ class SalesChatController extends Controller
         DB::transaction(function () use ($request, $catalog, $contact, $input, $phone, $name, $conversation): void {
             $chat = SalesChatConversation::lockForUpdate()->findOrFail($conversation->id);
             if ($chat->callback_request_id) {
+                $existing = $chat->lead()->where('page', 'sales-chat')->first();
+                if ($existing && SalesChatContact::mobile($existing->phone) === $phone) {
+                    app(SmsMarketingConsent::class)->recordSafely($phone, (bool) ($input['sms_marketing_consent'] ?? false),
+                        'sales_chat', 'chat:'.$chat->id, $request->user()?->id);
+                }
+
                 return;
             }
             $product = $catalog->product((int) $input['product_id']);
@@ -171,6 +179,8 @@ class SalesChatController extends Controller
                 throw ValidationException::withMessages(['product_id' => __('sales_chat.product_unavailable')]);
             }
             $contact->create($chat, $phone, $name, $request->user()?->id, $product);
+            app(SmsMarketingConsent::class)->recordSafely($phone, (bool) ($input['sms_marketing_consent'] ?? false),
+                'sales_chat', 'chat:'.$chat->id, $request->user()?->id);
             $confirmation = $chat->messages()->create([
                 'role' => SalesChatMessage::ASSISTANT,
                 'body' => __('sales_chat_terms.callback_received'),

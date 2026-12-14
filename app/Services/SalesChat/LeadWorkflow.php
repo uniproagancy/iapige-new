@@ -84,7 +84,13 @@ class LeadWorkflow
     /** Only explicitly scheduled chat follow-ups join the common Orders lead queue. */
     public function commonQueue(User $actor, ?string $status = null): Builder
     {
-        return $this->query($actor, $status)
+        $operators = User::withRole(User::OPERATOR)->select('id');
+        $queueStatus = "CASE WHEN chat_work.status = 'new' AND chat_work.opened_at IS NOT NULL AND chat_work.opened_by IN (".$operators->toSql().") THEN 'viewed' ELSE chat_work.status END";
+
+        return $this->query($actor, in_array($status, ['new', 'viewed'], true) ? null : $status)
+            ->selectRaw($queueStatus.' AS workflow_queue_status', $operators->getBindings())
+            ->when(in_array($status, ['new', 'viewed'], true), fn (Builder $query) => $query
+                ->whereRaw($queueStatus.' = ?', [...$operators->getBindings(), $status]))
             ->whereIn('callback_requests.status', [CallbackRequest::NEW, CallbackRequest::CALLED])
             ->where(function (Builder $followups): void {
                 $followups->whereIn('chat_work.status', ['noanswer', 'calllater'])

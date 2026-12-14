@@ -25,12 +25,12 @@
                     </div>
                 @endforeach
 
-                <div class="deliv__row">
-                    <span class="deliv__k">{{ __('checkout.shipping') }}</span>
-                    <span class="deliv__v">
-                        {{ $order->shipping > 0 ? money($order->shipping) : __('checkout.free') }}
-                    </span>
-                </div>
+                @if ($order->shipping > 0)
+                    <div class="deliv__row">
+                        <span class="deliv__k">{{ __('checkout.shipping') }}</span>
+                        <span class="deliv__v">{{ money($order->shipping) }}</span>
+                    </div>
+                @endif
 
                 <div class="deliv__row">
                     <span class="deliv__k"><b>{{ __('admin.total') }}</b></span>

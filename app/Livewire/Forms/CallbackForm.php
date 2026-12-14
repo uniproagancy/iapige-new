@@ -7,6 +7,8 @@ use App\Models\Order;
 use App\Services\Facebook\Pixel;
 use App\Services\Orders\QuickOrder;
 use App\Services\SalesChat\SalesChatSettings;
+use App\Services\SmsMarketingConsent;
+use App\Support\Phone;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -41,6 +43,12 @@ class CallbackForm extends Component
     #[Validate('required|string|min:9|max:32')]
     public string $phone = '';
 
+    #[Validate('boolean')]
+    public bool $smsMarketingConsent = false;
+
+    #[Locked]
+    public ?string $smsMarketingPhone = null;
+
     #[Validate('nullable|string|max:500')]
     public string $comment = '';
 
@@ -52,6 +60,27 @@ class CallbackForm extends Component
 
     #[Locked]
     public ?string $orderError = null;
+
+    public function updatedSmsMarketingConsent(bool $value): void
+    {
+        // Use the explicit update value so phone+checkbox in one request is order independent.
+        $this->smsMarketingConsent = $value;
+        $this->smsMarketingPhone = $value ? Phone::dial($this->phone) : null;
+    }
+
+    public function updatedPhone(): void
+    {
+        if ($this->smsMarketingPhone !== null && Phone::dial($this->phone) !== $this->smsMarketingPhone) {
+            $this->smsMarketingConsent = false;
+            $this->smsMarketingPhone = null;
+        }
+    }
+
+    protected function hasSmsMarketingConsentFor(string $phone): bool
+    {
+        return $this->smsMarketingConsent && $this->smsMarketingPhone !== null
+            && Phone::dial($phone) === $this->smsMarketingPhone;
+    }
 
     public function mount(?int $productId = null, int $quantity = 1, float $monthly = 0): void
     {
@@ -133,6 +162,8 @@ class CallbackForm extends Component
             'owner' => $owner, 'user_id' => Auth::id(), 'visitor' => $pixel->visitorKey(),
             'source_url' => mb_substr(url()->previous(), 0, 500), 'consented' => $pixel->consented(),
         ]);
+        app(SmsMarketingConsent::class)->recordSafely($lead->phone, $this->hasSmsMarketingConsentFor($lead->phone),
+            'quick_order', 'callback:'.$lead->id, Auth::id());
         $this->track(fn () => $pixel->savedLead($lead));
         $this->sent = true;
 
@@ -197,7 +228,7 @@ class CallbackForm extends Component
         $this->orderNumber = null;
         $this->orderError = null;
         $this->submissionKey = (string) Str::uuid();
-        $this->reset('paymentCategory', 'paymentMethod', 'comment');
+        $this->reset('paymentCategory', 'paymentMethod', 'comment', 'smsMarketingConsent', 'smsMarketingPhone');
         $this->resetErrorBag();
     }
 
